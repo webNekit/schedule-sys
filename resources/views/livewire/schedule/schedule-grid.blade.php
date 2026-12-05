@@ -1,4 +1,227 @@
-<div class="space-y-5" x-data="{
+<style>
+    :root.light .schedule-grid .bg-zinc-950,
+    :root.light .schedule-grid .bg-zinc-900 { background-color: rgb(var(--c-surface)) !important; }
+    :root.light .schedule-grid .bg-zinc-800 { background-color: rgb(var(--c-elevated)) !important; }
+    :root.light .schedule-grid .border-zinc-800,
+    :root.light .schedule-grid .border-zinc-700,
+    :root.light .schedule-grid .border-zinc-600 { border-color: rgb(var(--c-slate-200)) !important; }
+    :root.light .schedule-grid .text-zinc-100,
+    :root.light .schedule-grid .text-zinc-200,
+    :root.light .schedule-grid .text-zinc-300 { color: rgb(var(--c-ink)) !important; }
+    :root.light .schedule-grid .text-zinc-400 { color: rgb(var(--c-slate-600)) !important; }
+    :root.light .schedule-grid .text-zinc-500,
+    :root.light .schedule-grid .text-zinc-600,
+    :root.light .schedule-grid .text-zinc-700 { color: rgb(var(--c-slate-500)) !important; }
+</style>
+<div class="schedule-grid space-y-5" x-data="{
+    // ── Подсветка мест для пары (перетаскивание или выбор кликом) — MovePlanner ──
+    drag: null,          // { id, group } — пара, которую тащат
+    sel: null,           // { id, group, key } — пара, выбранная кликом
+    heat: {},            // 'group|date|slot' => { status, action, title, messages }
+    hover: null,         // ключ ячейки под курсором
+    tipX: 0, tipY: 0,
+    loadingHeat: false,
+    pending: null,       // ход с предупреждениями, ждёт подтверждения
+    notice: null,        // { status, title, messages }
+    // ── «Показать проблемы» ──
+    problems: false,
+    prob: { cells: {}, counts: { bad: 0, warn: 0 }, list: [] },
+    showList: true,
+    flashKey: null,
+    onlyErrors: false,
+    problemFilter: 'all',
+    probIdx: -1,
+    probOrder: [],       // ключи проблемных ячеек по порядку (считаются один раз)
+    probItems: [],       // строки списка проблем (считаются один раз)
+    probCurrent: null,   // ячейка, к которой перешли стрелками / «Перейти»
+    cal: null,           // окно «Подробнее»: недельный календарь группы / преподавателя
+    calLoading: false,
+    _raf: null, _ev: null,
+    loadingProb: false,
+    get active() { return this.drag || this.sel; },
+    async loadHeat(id) {
+        this.heat = {};
+        this.loadingHeat = true;
+        try { this.heat = await $wire.$island('smart').moveHeatmap(id); } finally { this.loadingHeat = false; }
+    },
+    async dragStart(e, id, group) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(id));
+        this.sel = null;
+        this.drag = { id, group };
+        await this.loadHeat(id);
+    },
+    dragEnd() { setTimeout(() => { if (!this.pending && this.drag) { this.drag = null; this.heat = {}; this.hover = null; } }, 50); },
+    async select(id, group, key) {
+        if (this.sel && this.sel.id === id) return;
+        this.sel = { id, group, key };
+        await this.loadHeat(id);
+    },
+    clearSel() { this.sel = null; this.heat = {}; this.hover = null; },
+    cellClick(e, key) {
+        if (!this.sel || key === this.sel.key) return;
+        e.stopPropagation(); e.preventDefault();
+        this.place(key, this.sel.id);
+    },
+    // Движение мыши — не чаще раза за кадр; стиль ячеек от мыши не зависит (иначе пересчитываются тысячи ячеек).
+    over(e, key) {
+        this._ev = { x: e.clientX, y: e.clientY, key };
+        if (this._raf) return;
+        this._raf = requestAnimationFrame(() => {
+            this._raf = null;
+            const ev = this._ev;
+            if (this.hover !== ev.key) this.hover = ev.key;
+            if (this.tip()) { this.tipX = ev.x; this.tipY = ev.y; }
+        });
+    },
+    // Раскраска всех ячеек одним проходом (а не отдельной реактивной привязкой у каждой из
+    // тысяч ячеек). Вызывается из x-effect при смене подсветки и после ответа Livewire.
+    paint() {
+        // Реактивные зависимости x-effect: что меняет раскраску.
+        this.drag; this.sel; this.heat; this.loadingHeat; this.problems; this.prob; this.onlyErrors; this.probCurrent; this.flashKey;
+        // Ячейка-превью выбранного варианта (раньше рисовалась сервером — теперь панель
+        // обновляется отдельно от сетки, и превью ставится здесь).
+        const pk = this.$wire.smartPreviewKey, pmode = this.$wire.smartMode;
+        const pStyle = 'background-color: rgba(56,189,248,.12); box-shadow: inset 0 0 0 2px rgba(56,189,248,.9);';
+        document.querySelectorAll('td[data-cell]').forEach(el => {
+            const isPreview = pk && el.dataset.cell === pk;
+            const css = this.cellStyle(el.dataset.cell);
+            const next = css || (isPreview ? pStyle : '');
+            if (el.getAttribute('style') !== next) el.setAttribute('style', next);
+            const label = el.querySelector(':scope > .js-preview-label');
+            if (isPreview && !label) {
+                const d = document.createElement('div');
+                d.className = 'js-preview-label mb-1 px-2 py-1 rounded border border-dashed border-sky-400 text-[10px] text-sky-300 text-center';
+                d.setAttribute('wire:ignore', '');
+                d.textContent = pmode === 'add' ? 'сюда добавится пара' : 'сюда переедет пара';
+                el.prepend(d);
+            } else if (!isPreview && label) {
+                label.remove();
+            }
+        });
+    },
+    // Цвет ячейки — инлайн-стилем (не зависит от сборки CSS).
+    cellStyle(key) {
+        if (this.active) {
+            const c = this.heat[key];
+            if (!c) return this.loadingHeat ? 'opacity:.6' : '';
+            if (c.action === 'same') return 'box-shadow: inset 0 0 0 2px rgba(56,189,248,.9);';
+            const col = { ok: '16,185,129', warn: '245,158,11', bad: '239,68,68' }[c.status];
+            return `background-color: rgba(${col},${c.status === 'bad' ? .10 : .18}); box-shadow: inset 0 0 0 1px rgba(${col},.9);` + (this.sel ? 'cursor:pointer;' : '');
+        }
+        const flash = this.flashKey === key ? 'outline: 3px solid #38bdf8; outline-offset: -3px; animation: pulse 1s ease-in-out 2;' : '';
+        const p = this.probCell(key);
+        if (!p) return flash;
+        const col = p.status === 'bad' ? '239,68,68' : '245,158,11';
+        const width = this.probCurrent === key ? 4 : 2;
+        return `background-color: rgba(${col},.12); box-shadow: inset ${width}px 0 0 0 rgba(${col},.95), inset 0 0 0 1px rgba(${col},.5);` + flash;
+    },
+    tip() {
+        if (!this.hover) return null;
+        if (this.active) return this.heat[this.hover] ? { ...this.heat[this.hover], kind: 'move' } : null;
+        const p = this.probCell(this.hover);
+        return p ? { ...p, kind: 'problem', title: p.status === 'bad' ? 'Ошибка' : 'Предупреждение' } : null;
+    },
+    async drop(key) { await this.place(key, this.drag?.id); },
+    async place(key, id) {
+        const c = this.heat[key];
+        const [group, date, slot] = key.split('|');
+        if (!id || !c || c.action === 'same') { this.reset(); return; }
+        if (c.status === 'bad' || c.status === 'warn') {
+            this.pending = { id, date, slot: +slot, cell: c, severity: c.status };
+            return;
+        }
+        await this.commit(id, date, +slot, false);
+    },
+    async commit(id, date, slot, confirmed) {
+        const r = await $wire.applyPlannedMove(id, date, slot, confirmed);
+        if (!r.ok) this.notice = r;
+        this.pending = null;
+        this.reset();
+    },
+    reset() { this.drag = null; this.sel = null; this.heat = {}; this.hover = null; },
+    // ── Проблемы ──
+    probCell(key) {
+        if (!this.problems) return null;
+        const p = this.prob.cells[key];
+        if (!p) return null;
+        if (this.problemFilter === 'bad' && p.status !== 'bad') return null;
+        if (this.problemFilter === 'warn' && p.status !== 'warn') return null;
+        if (this.problemFilter !== 'all' && this.problemFilter !== 'bad' && this.problemFilter !== 'warn') return p;
+        if (this.onlyErrors && p.status !== 'bad') return null;
+        if (!this.onlyErrors) return p;
+        return { ...p, messages: p.messages.filter(m => m.level === 'bad') };
+    },
+    problemMatches(item) {
+        if (this.problemFilter === 'all') return true;
+        if (this.problemFilter === 'bad') return item.level === 'bad';
+        if (this.problemFilter === 'warn') return item.level === 'warn';
+        if (this.problemFilter === 'fixable') return item.entity || ['gw','tw','t0','t1','ta','tb','tB','gB','gb','gm','gx','tm','tP','dr'].includes(String(item.issue || '').split('|')[0]);
+        return item.entity?.type === this.problemFilter;
+    },
+    setProblemFilter(filter) {
+        this.problemFilter = filter;
+        this.onlyErrors = filter === 'bad';
+        this.rebuildProblems();
+    },
+    probKeys() { return this.probOrder; },
+    probList() { return this.probItems; },
+    // Пересчёт порядка и списка — только при загрузке и смене фильтра.
+    rebuildProblems() {
+        const onPage = new Set([...document.querySelectorAll('[data-cell]')].map(el => el.dataset.cell));
+        const ord = k => { const [g, d, s] = k.split('|'); return d + String(s).padStart(2, '0') + String(g).padStart(6, '0'); };
+        this.probItems = (this.prob.list || []).filter(i => onPage.has(i.key) && this.problemMatches(i));
+        const visibleListKeys = new Set(this.probItems.map(item => item.key));
+        this.probOrder = Object.keys(this.prob.cells)
+            .filter(k => onPage.has(k) && (this.problemFilter === 'all' || this.problemFilter === 'bad' || this.problemFilter === 'warn' || visibleListKeys.has(k)) && (!this.onlyErrors || this.prob.cells[k].status === 'bad'))
+            .sort((a, b) => ord(a).localeCompare(ord(b)));
+        this.probIdx = -1;
+        this.probCurrent = null;
+    },
+    async loadProblems() {
+        this.loadingProb = true;
+        try { this.prob = await $wire.$island('smart').problemMap(); } finally { this.loadingProb = false; }
+        this.$nextTick(() => this.rebuildProblems());
+    },
+    async toggleProblems() {
+        this.problems = !this.problems;
+        if (this.problems) await this.loadProblems();
+    },
+    jump(step) {
+        const keys = this.probKeys();
+        if (!keys.length) return;
+        this.probIdx = (this.probIdx + step + keys.length) % keys.length;
+        this.probCurrent = keys[this.probIdx];
+        this.goTo(keys[this.probIdx]);
+    },
+    // Прокрутить к ячейке и мигнуть рамкой.
+    goTo(key) {
+        const el = document.querySelector(`[data-cell='${key}']`);
+        if (!el) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+        this.flashKey = key;
+        setTimeout(() => { if (this.flashKey === key) this.flashKey = null; }, 2200);
+    },
+    // «Подробнее»: календарь на неделю того, к кому относится проблема.
+    async openCal(entity) {
+        if (!entity) return;
+        this.cal = { title: 'Загрузка…', days: [], slots: [], cells: {}, issues: [] };
+        this.calLoading = true;
+        try { this.cal = await $wire.$island('smart').problemCalendar(entity.type, entity.id); } finally { this.calLoading = false; }
+    },
+    calCell(day, n) { return (this.cal && this.cal.cells && this.cal.cells[day.date + '|' + n]) || {}; },
+    calCellStyle(c) {
+        if (c.status === 'bad') return 'background:rgba(239,68,68,.12);box-shadow:inset 0 0 0 1px rgba(239,68,68,.7)';
+        if (c.status === 'warn') return 'background:rgba(245,158,11,.10);box-shadow:inset 0 0 0 1px rgba(245,158,11,.6)';
+        if (c.gap) return 'background:repeating-linear-gradient(135deg,rgba(245,158,11,.10) 0 6px,transparent 6px 12px);box-shadow:inset 0 0 0 1px rgba(245,158,11,.5)';
+        return '';
+    },
+    calUrl() {
+        if (!this.cal || !this.cal.type) return '#';
+        const mode = { group: 'group', teacher: 'teacher', room: 'room' }[this.cal.type];
+        return location.pathname + '?viewMode=' + mode + '&viewId=' + this.cal.id + '&weekStart=' + this.cal.weekStart;
+    },
+    msgStyle(level) { return 'color:' + ({ bad: '#f87171', warn: '#fcd34d', good: '#6ee7b7' }[level] || '#d4d4d8'); },
     scrollToHl() {
         setTimeout(() => {
             const el = document.querySelector('[data-hl=true]');
@@ -9,23 +232,27 @@
             }
         }, 100);
     }
-}" x-init="$wire.on('scroll-to-highlight', () => scrollToHl())">
+}" x-effect="paint()" x-init="$wire.on('scroll-to-highlight', () => scrollToHl());
+    Livewire.hook('commit', ({ succeed }) => succeed(() => requestAnimationFrame(() => { paint(); if (problems) rebuildProblems(); })));
+    $wire.on('smart-closed', () => { if (sel) clearSel(); });
+    $wire.on('schedule-changed', () => { reset(); if (problems) loadProblems(); });"
+   @keydown.escape.window="if (sel) { clearSel(); $wire.$island('smart').closeSmart(); }">
 
     @php
         // Bell schedule times (fallback when DB is empty)
         $bellTimes = [
-            1 => '08:30 – 10:00',
-            2 => '10:15 – 11:45',
-            3 => '12:00 – 13:30',
-            4 => '14:00 – 15:30',
-            5 => '15:45 – 17:15',
-            6 => '17:30 – 19:00',
-            7 => '19:15 – 20:45',
+            1 => '08:15 – 09:45',
+            2 => '09:55 – 11:25',
+            3 => '11:35 – 13:05',
+            4 => '13:15 – 14:45',
+            5 => '14:55 – 16:25',
+            6 => '16:35 – 18:05',
+            7 => '18:15 – 19:45',
         ];
         $bellSchedules = \App\Models\BellSchedule::where('is_active', true)->orderBy('lesson_number')->get()->keyBy('lesson_number');
         if ($bellSchedules->isNotEmpty()) {
             foreach ($bellSchedules as $num => $bs) {
-                $bellTimes[$num] = substr($bs->time_start, 0, 5) . ' – ' . substr($bs->time_end, 0, 5);
+                $bellTimes[$num] = $bs->time_start?->format('H:i') . ' – ' . $bs->time_end?->format('H:i');
             }
         }
         $dayFullNames = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
@@ -156,6 +383,13 @@
                 class="px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 hover:text-white rounded-lg text-sm font-medium transition">
                 Ссылка
             </button>
+            @if($versionId)
+                <a href="{{ route('schedule.all-groups', $versionId) }}?week={{ $weekStart }}" target="_blank" title="Все группы недели на одном полотне — с перетаскиванием, вариантами и проблемами"
+                    class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-sm font-medium transition inline-flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+                    Смотреть полностью
+                </a>
+            @endif
         </div>
     </div>
 
@@ -176,6 +410,121 @@
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
         </button>
     </div>
+
+    {{-- ===== Подсветка: «Показать проблемы» и выбор пары ===== --}}
+    @if ($viewMode === 'group' || $viewMode === 'department')
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+        <button type="button" @click="toggleProblems()"
+            class="px-4 py-2 rounded-lg border font-medium transition"
+            :style="problems ? 'background:#7f1d1d;border-color:#ef4444;color:#fff' : ''"
+            :class="problems ? '' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-300'">
+            <span x-text="problems ? 'Скрыть проблемы' : 'Показать проблемы'">Показать проблемы</span>
+        </button>
+        <template x-if="problems">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2.5 py-1 rounded-md" style="background:rgba(239,68,68,.15);color:#fca5a5">Ошибок: <b x-text="prob.counts.bad"></b></span>
+                <span x-show="!onlyErrors" class="px-2.5 py-1 rounded-md" style="background:rgba(245,158,11,.15);color:#fcd34d">Предупреждений: <b x-text="prob.counts.warn"></b></span>
+                <div class="flex flex-wrap items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900/70 p-1">
+                    <template x-for="filter in [['all', 'Все'], ['bad', 'Ошибки'], ['warn', 'Предупреждения'], ['fixable', 'Можно исправить'], ['group', 'Группы'], ['teacher', 'Преподаватели'], ['room', 'Кабинеты']]" :key="filter[0]">
+                        <button type="button" @click="setProblemFilter(filter[0])"
+                            class="rounded px-2 py-1 text-[11px] transition"
+                            :class="problemFilter === filter[0] ? 'bg-red-700 text-white' : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'"
+                            x-text="filter[1]"></button>
+                    </template>
+                </div>
+                <button type="button" @click="loadProblems()" class="px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200" title="Пересчитать проблемы">↻ Обновить</button>
+                <button type="button" @click="jump(-1)" class="px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200" title="Предыдущая проблема">‹</button>
+                <button type="button" @click="jump(1)" class="px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200" title="Следующая проблема">›</button>
+                <span x-show="!prob.counts.bad && !prob.counts.warn" style="color:#6ee7b7">Проблем нет</span>
+                <button type="button" x-show="probList().length" @click="showList = !showList" class="px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
+                    x-text="showList ? 'Скрыть список' : 'Список (' + probList().length + ')'"></button>
+            </div>
+        </template>
+        <div x-show="sel" x-cloak class="ml-auto flex items-center gap-2 px-3 py-1.5 rounded-lg" style="background:rgba(56,189,248,.12);color:#bae6fd">
+            <span>Пара выбрана: нажмите на зелёную или жёлтую ячейку, чтобы перенести</span>
+            <button type="button" @click="clearSel(); $wire.$island('smart').closeSmart()" class="underline">отмена (Esc)</button>
+        </div>
+    </div>
+    <div x-show="problems && showList && probList().length" x-cloak
+         class="max-h-64 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900/60 divide-y divide-zinc-800 text-sm">
+        <template x-for="(item, i) in probList()" :key="i + item.key + item.text">
+            <div class="flex items-center gap-3 px-3 py-2">
+                <span class="w-2 h-2 rounded-full shrink-0" :style="'background:' + (item.level === 'bad' ? '#ef4444' : '#f59e0b')"></span>
+                <span class="flex-1" :style="msgStyle(item.level)" x-text="item.text"></span>
+                <button type="button" x-show="item.entity" @click="openCal(item.entity)" class="px-2.5 py-1 rounded-md text-xs shrink-0 font-medium" style="background:rgba(56,189,248,.15);color:#7dd3fc">Подробнее</button>
+                <button type="button" @click="probCurrent = item.key; goTo(item.key)" class="px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs shrink-0">Перейти</button>
+            </div>
+        </template>
+    </div>
+
+    {{-- «Подробнее»: календарь недели группы / преподавателя, к которому относится проблема --}}
+    <template x-teleport="body">
+        <div x-show="cal" x-cloak @keydown.escape.window="cal = null" style="position:fixed;inset:0;z-index:60">
+        <div @click.self="cal = null" style="position:absolute;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:24px">
+            <div style="width:min(1200px,100%);max-height:calc(100vh - 48px);overflow:auto;background:#18181b;border:1px solid #3f3f46;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.5)" class="text-zinc-200">
+                <div class="flex items-start justify-between gap-3 px-5 py-4" style="border-bottom:1px solid #27272a;position:sticky;top:0;background:#18181b;z-index:2">
+                    <div>
+                        <div class="text-lg font-semibold" x-text="cal?.title"></div>
+                        <div class="text-xs text-zinc-400" x-text="calLoading ? 'Загружаю календарь…' : cal?.subtitle"></div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <a :href="calUrl()" x-show="cal?.type" class="px-3 py-1.5 rounded-md text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200">Открыть в сетке</a>
+                        <button type="button" @click="cal = null" class="px-2 py-1 text-zinc-400 hover:text-zinc-100 text-lg leading-none">✕</button>
+                    </div>
+                </div>
+                <div class="px-5 py-3 space-y-1 text-sm" x-show="cal?.issues?.length">
+                    <template x-for="(it, i) in (cal?.issues || [])" :key="i">
+                        <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full shrink-0" :style="'background:' + (it.level === 'bad' ? '#ef4444' : '#f59e0b')"></span><span :style="msgStyle(it.level)" x-text="it.text"></span></div>
+                    </template>
+                </div>
+                <div class="px-5 pb-5 overflow-x-auto">
+                    <style>
+                        .cal-grid { width: 100%; min-width: 860px; table-layout: fixed; border-collapse: collapse; border: 1px solid #3f3f46; }
+                        .cal-grid th, .cal-grid td { border: 1px solid #3f3f46; }
+                        .cal-grid thead th { background: #232327; position: sticky; top: 0; z-index: 1; padding: 8px 10px; text-align: left; vertical-align: bottom; }
+                        .cal-grid td.cal-num { background: #232327; text-align: center; vertical-align: middle; color: #a1a1aa; font-weight: 600; font-size: 13px; }
+                        .cal-grid td.cal-cell { vertical-align: top; padding: 8px 10px; height: 76px; }
+                        .cal-grid tbody tr:hover td.cal-cell { background-color: rgba(255,255,255,.025); }
+                        .cal-grid .cal-item + .cal-item { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #3f3f46; }
+                    </style>
+                    <table class="cal-grid text-xs">
+                        <thead>
+                            <tr>
+                                <th class="text-zinc-500 font-medium" style="text-align:center;width:52px">Пара</th>
+                                <template x-for="day in (cal?.days || [])" :key="day.date">
+                                    <th class="font-semibold">
+                                        <span x-text="day.label"></span>
+                                        <span class="block font-normal" :style="day.pairs === 0 && day.workday ? 'color:#f87171' : 'color:#71717a'" x-text="day.pairs === 0 ? (cal?.type === 'group' && !day.workday ? 'выходной' : 'нет пар') : (day.pairs + ' пар.')"></span>
+                                    </th>
+                                </template>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="n in (cal?.slots || [])" :key="n">
+                                <tr>
+                                    <td class="cal-num" x-text="n"></td>
+                                    <template x-for="day in (cal?.days || [])" :key="day.date + n">
+                                        <td class="cal-cell" :style="calCellStyle(calCell(day, n))">
+                                            <template x-for="(it, k) in (calCell(day, n).items || [])" :key="k">
+                                                <div class="cal-item">
+                                                    <div class="font-semibold text-zinc-100 leading-snug" x-text="it.discipline"></div>
+                                                    <div class="text-zinc-400" x-text="it.who"></div>
+                                                    <div :style="it.distance ? 'color:#a78bfa' : 'color:#71717a'" x-text="it.room"></div>
+                                                </div>
+                                            </template>
+                                            <div x-show="calCell(day, n).gap" class="text-center font-medium pt-3" style="color:#fbbf24">окно</div>
+                                        </td>
+                                    </template>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        </div>
+    </template>
+    @endif
 
     @if ($shareLink)
         <div class="flex items-center gap-2 p-3 bg-zinc-900 border border-zinc-800 rounded-lg">
@@ -218,7 +567,10 @@
                     @if ($viewMode === 'group' || $viewMode === 'department')
                         @php
                             $targetHours = $entity instanceof \App\Models\Group ? $entity->getWeeklyHours() : 0;
-                            $actualHours = $lessons->count() * 2;
+                            // Пара — это слот группы: параллельные подгруппы (ин. язык) и деление на подгруппы не удваивают часы.
+                            $actualHours = collect($lessons)->reject(fn ($l) => ! empty($l['is_parallel_secondary']))
+                                ->unique(fn ($l) => ($l['date'] ?? '').'-'.($l['lesson_number'] ?? ''))
+                                ->count() * 2;
                         @endphp
                         <span class="font-bold text-white text-sm">{{ $entity?->name ?? 'Группа #' . $entityId }}</span>
                         @if ($targetHours > 0)
@@ -295,13 +647,27 @@
                                         $cellLessons = $practiceInfo
                                             ? array_filter($allCellLessons, fn($l) => !($l['is_auto_generated'] ?? false))
                                             : $allCellLessons;
+                                        // Ин. язык в двух подгруппах — одна карточка «преподаватель / преподаватель».
+                                        if ($viewMode === 'group' || $viewMode === 'department') {
+                                            $cellLessons = \App\Services\Schedule\ParallelLessonMerger::merge($cellLessons);
+                                        }
 
                                         $pSym = $practiceInfo ? mb_strtolower(trim($practiceInfo['symbol'])) : '';
                                         $pLabel = $practiceLabels[$pSym] ?? ($practiceInfo ? 'Практика (' . mb_strtoupper($pSym) . ')' : null);
                                         $pColorClass = $practiceInfo ? ($practiceColors[$pLabel] ?? 'bg-zinc-800/60 text-zinc-400 border-zinc-700/50') : '';
                                     @endphp
 
-                                    <td class="px-3 py-2 border-l border-zinc-800/60 align-top min-w-[180px] relative">
+                                    @php $cellKey = $entityId.'|'.$date.'|'.$lessonNum; @endphp
+                                    <td class="px-3 py-2 border-l border-zinc-800/60 align-top min-w-[180px] relative transition-colors"
+                                        @if($viewMode === 'group' || $viewMode === 'department')
+                                            data-cell="{{ $cellKey }}"
+                                            x-on:click.capture="cellClick($event, '{{ $cellKey }}')"
+                                            x-on:mousemove="over($event, '{{ $cellKey }}')"
+                                            x-on:mouseleave="if (hover === '{{ $cellKey }}') hover = null"
+                                            x-on:dragover.prevent="over($event, '{{ $cellKey }}')"
+                                            x-on:dragleave="if (hover === '{{ $cellKey }}') hover = null"
+                                            x-on:drop.prevent="drop('{{ $cellKey }}')"
+                                        @endif>
 
                                         {{-- Vacation / holiday overlay (only on lesson 1, when group is not studying) --}}
                                         @if($showVacation && $lessonNum === 1)
@@ -345,6 +711,17 @@
                                                 $roomNum  = $lesson['room']['number'] ?? ($lesson['room']['name'] ?? '');
                                                 $buildShort = $lesson['room']['building']['short_name'] ?? ($lesson['room']['building']['name'] ?? '');
 
+                                                if (!empty($lesson['is_distance'])) {
+                                                    $roomNum = 'д/о';
+                                                    $buildShort = '';
+                                                }
+                                                if (!empty($lesson['merged'])) {
+                                                    $tName = implode(' / ', $lesson['merged']['teachers']);
+                                                    $roomNum = implode(' / ', $lesson['merged']['rooms']);
+                                                    $buildShort = implode(' / ', $lesson['merged']['buildings']);
+                                                }
+                                                $roomLabel = $roomNum === 'д/о' ? 'д/о (дистанционно)' : 'Ауд. ' . $roomNum . ($buildShort ? ' (' . $buildShort . ')' : '');
+
                                                 $conflictBorder = match($conflictType) {
                                                     'error'   => 'border-red-600/60',
                                                     'warning' => 'border-amber-500/60',
@@ -354,7 +731,16 @@
                                             <div class="group relative mb-1.5 p-2.5 rounded-lg border bg-zinc-900 transition-all cursor-pointer
                                                 {{ $conflictBorder }}
                                                 {{ $isHl ? 'border-red-500! ring-1 ring-red-500/40' : 'hover:border-zinc-600' }}"
-                                                wire:click="editLesson({{ $lesson['id'] }})"
+                                                wire:click="openSmart({{ $lesson['id'] }})" wire:island="smart"
+                                                @if($viewMode === 'group' || $viewMode === 'department')
+                                                    x-on:click="select({{ $lesson['id'] }}, {{ $entityId }}, '{{ $cellKey }}')"
+                                                @endif
+                                                @if(($viewMode === 'group' || $viewMode === 'department') && ($lesson['discipline']['category'] ?? '') !== 'pe' && !empty($lesson['teacher_id']))
+                                                    draggable="true"
+                                                    x-on:dragstart="dragStart($event, {{ $lesson['id'] }}, {{ $entityId }})"
+                                                    x-on:dragend="dragEnd()"
+                                                    title="Перетащите пару, чтобы перенести; нажмите — варианты замены"
+                                                @endif
                                                 @if($isHl) data-hl="true" @endif>
 
                                                 {{-- Lesson type badge + title --}}
@@ -367,7 +753,9 @@
                                                     @endif
                                                     <span class="font-semibold text-zinc-100 text-xs leading-snug flex-1"
                                                         title="{{ $discCode ? $discCode . ' – ' . $discName : $discName }}">
-                                                        @if($isMdk || $isPractice)
+                                                        @if($isMdk)
+                                                            {{ $discCode }}
+                                                        @elseif($isPractice)
                                                             {{ $discCode ?: $discName }}
                                                         @else
                                                             {{ $discName }}
@@ -391,7 +779,7 @@
                                                 @if($roomNum && $viewMode !== 'room')
                                                     <div class="flex items-center gap-1 text-[11px] text-zinc-500 mt-0.5">
                                                         <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-                                                        <span>Ауд. {{ $roomNum }}{{ $buildShort ? ' (' . $buildShort . ')' : '' }}</span>
+                                                        <span>{{ $roomLabel }}</span>
                                                     </div>
                                                 @endif
 
@@ -426,7 +814,7 @@
                                                     }
                                                 @endphp
                                                 @if($cellCanAdd)
-                                                    <button wire:click="addLesson('{{ $date }}', {{ $lessonNum }}, {{ $entityId }})"
+                                                    <button wire:click="{{ ($viewMode === 'group' || $viewMode === 'department') ? 'openAddSmart' : ($viewMode === 'teacher' ? 'openAddSmartForTeacher' : 'addLesson') }}('{{ $date }}', {{ $lessonNum }}, {{ $entityId }})" @if (in_array($viewMode, ['group', 'department', 'teacher'], true)) wire:island="smart" @endif
                                                         class="w-full py-2 rounded-lg border border-dashed border-zinc-800 text-zinc-700 hover:border-emerald-600/50 hover:text-emerald-500 hover:bg-emerald-950/20 text-xs font-medium transition-all group/add">
                                                         <span class="opacity-0 group-hover/add:opacity-100 transition-opacity">+ Добавить</span>
                                                         <span class="group-hover/add:hidden">—</span>
@@ -450,25 +838,195 @@
         </div>
     @endforelse
 
+    {{-- ===== Перетаскивание: подсказка у курсора, подтверждение, сообщение ===== --}}
+    <template x-teleport="body">
+        <div>
+            <div x-show="tip()" x-cloak
+                 class="fixed z-[9999] pointer-events-none max-w-xs rounded-lg border shadow-xl p-2.5 text-xs bg-zinc-900 text-zinc-100"
+                 :style="`left: ${Math.min(tipX + 16, window.innerWidth - 330)}px; top: ${tipY + 16}px; border-color: ${ { ok: '#10b981', warn: '#f59e0b', bad: '#ef4444' }[tip()?.status] || '#52525b' }`">
+                <div class="font-semibold mb-1" x-text="tip()?.title"></div>
+                <template x-for="m in (tip()?.messages || [])">
+                    <div :style="msgStyle(m.level)" x-text="'• ' + m.text"></div>
+                </template>
+                <div x-show="tip()?.kind === 'move' && tip()?.status === 'ok' && !(tip()?.messages || []).length" style="color:#6ee7b7">Можно ставить — нарушений нет</div>
+                <div x-show="sel && tip()?.kind === 'move' && tip()?.action !== 'same'" class="mt-1" style="color:#a1a1aa">Нажмите, чтобы перенести сюда</div>
+            </div>
+
+            <div x-show="(active && loadingHeat) || loadingProb" x-cloak class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[9999] px-3 py-1.5 rounded-full bg-zinc-800 text-zinc-200 text-xs shadow">Проверяю варианты…</div>
+
+            <div x-show="pending" x-cloak class="fixed bottom-4 right-4 z-[9999] w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-red-500/70 bg-red-950/95 p-4 text-sm text-red-50 shadow-2xl">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <div class="font-semibold text-red-100">Внимание диспетчеру</div>
+                        <div class="mt-1 text-red-200" x-text="pending?.cell?.title"></div>
+                    </div>
+                    <button type="button" @click="pending = null; reset()" class="text-red-300 hover:text-white">✕</button>
+                </div>
+                    <div class="mt-3 text-red-200">Изменение нарушает ограничения. Уверены, что нужно применить его?</div>
+                    <template x-for="m in (pending?.cell?.messages || [])">
+                        <div class="mt-1" :style="msgStyle(m.level)" x-text="'• ' + m.text"></div>
+                    </template>
+                    <div class="mt-4 flex justify-end gap-2">
+                        <button type="button" class="rounded-lg bg-zinc-800 px-3 py-1.5 text-zinc-200 hover:bg-zinc-700" @click="pending = null; reset()">Отмена</button>
+                        <button type="button" class="rounded-lg bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-500" @click="commit(pending.id, pending.date, pending.slot, true)">Подтвердить и применить</button>
+                    </div>
+            </div>
+
+            <div x-show="notice" x-cloak class="fixed bottom-4 right-4 z-[9999] max-w-sm rounded-xl bg-zinc-900 border border-red-500/60 p-4 text-sm text-zinc-100 shadow-xl">
+                <div class="flex justify-between gap-3">
+                    <div class="font-semibold text-red-300">Так поставить нельзя: <span class="text-zinc-100" x-text="notice?.title"></span></div>
+                    <button type="button" @click="notice = null" class="text-zinc-400">✕</button>
+                </div>
+                <template x-for="m in (notice?.messages || [])">
+                    <div class="mt-1" :style="msgStyle(m.level)" x-text="'• ' + m.text"></div>
+                </template>
+            </div>
+        </div>
+    </template>
+
+    {{-- ===== Умная замена: варианты по клику на пару =====
+         Остров: открытие панели, вкладки и выбор варианта перерисовывают только панель, а не всю
+         сетку (в «Все группы» это мегабайты HTML). Применение — без wire:island, полная перерисовка. --}}
+    @island(name: 'smart', always: true)
+    @if (($smartLessonId && $smartLesson) || ($smartMode === 'add' && $smartAdd))
+    @php $isPick = $smartMode === 'add' || $smartTab === 'replace'; /* список дисциплин: «Рекомендовано» + «Все дисциплины группы» */ @endphp
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+            <div>
+                @if ($smartMode === 'add')
+                    <h3 class="font-semibold">Добавить пару</h3>
+                    <p class="text-xs text-zinc-400">{{ $smartAdd['group'] }} · {{ $smartAdd['title'] }} — что можно поставить</p>
+                @else
+                    <h3 class="font-semibold">{{ $smartLesson['discipline'] }}</h3>
+                    <p class="text-xs text-zinc-400">{{ $smartLesson['group'] }} · {{ $smartLesson['when'] }} · {{ $smartLesson['teacher'] }} · {{ $smartLesson['room'] }}</p>
+                @endif
+            </div>
+            <button wire:click="closeSmart" wire:island="smart" class="drawer__close">✕</button>
+        </div>
+
+        @if ($smartMode !== 'add')
+        <div class="flex gap-1 p-1 rounded-lg bg-zinc-800/60 text-xs">
+            @foreach (['time' => 'Время', 'teacher' => 'Преподаватель', 'room' => 'Кабинет', 'replace' => 'Замена', 'why' => 'Почему?'] as $tab => $tabLabel)
+                <button wire:click="setSmartTab('{{ $tab }}')" wire:island="smart" class="flex-1 px-2 py-1.5 rounded-md {{ $smartTab === $tab ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-zinc-200' }}">{{ $tabLabel }}</button>
+            @endforeach
+        </div>
+        @endif
+
+        <div wire:loading wire:target="setSmartTab,openSmart" class="text-xs text-zinc-400">Проверяю варианты…</div>
+
+        <style>
+            .smart-opt { cursor: pointer; user-select: none; transition: border-color .15s, background-color .15s, box-shadow .15s, transform .15s; }
+            .smart-opt[data-status="bad"] { cursor: not-allowed; }
+            .smart-opt:not(.is-selected):hover { border-color: rgba(56,189,248,.75) !important; background-color: rgba(56,189,248,.08) !important; box-shadow: 0 0 0 1px rgba(56,189,248,.35), 0 4px 14px rgba(0,0,0,.25); transform: translateY(-1px); }
+            .smart-opt[data-status="bad"]:not(.is-selected):hover { border-color: rgba(239,68,68,.6) !important; background-color: rgba(239,68,68,.06) !important; box-shadow: none; transform: none; }
+            .smart-opt:focus-visible { outline: 2px solid rgb(56,189,248); outline-offset: 1px; }
+            .smart-opt.is-selected { box-shadow: 0 0 0 1px rgba(56,189,248,.5); }
+        </style>
+        @if ($smartMode !== 'add' && $smartTab === 'why')
+        <div class="space-y-3 max-h-[55vh] overflow-y-auto pr-1 text-xs" wire:loading.remove wire:target="setSmartTab,openSmart">
+            @foreach ($smartWhy as $section)
+                <div>
+                    <div class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400 mb-1">{{ $section['title'] }}</div>
+                    @foreach ($section['items'] as $item)
+                        <div class="pl-1" style="display:flex; gap:6px; color: {{ ['bad' => '#f87171', 'warn' => '#fcd34d', 'good' => '#6ee7b7'][$item['level']] ?? '#d4d4d8' }}">
+                            <span>{{ ['bad' => '✕', 'warn' => '!', 'good' => '✓'][$item['level']] ?? '•' }}</span><span>{{ $item['text'] }}</span>
+                        </div>
+                    @endforeach
+                </div>
+            @endforeach
+        </div>
+        @else
+        <div class="space-y-1.5 max-h-[55vh] overflow-y-auto pr-1" wire:loading.remove wire:target="setSmartTab,openSmart">
+            @forelse ($smartOptions as $i => $option)
+                @php
+                    $dot = ['ok' => '#10b981', 'warn' => '#f59e0b', 'bad' => '#ef4444'][$option['status']] ?? '#71717a';
+                    $label = $option['label'] ?? $option['title'];
+                    $isRec = $isPick && ! empty($option['recommended']);
+                    $prevRec = $i > 0 && ! empty($smartOptions[$i - 1]['recommended']);
+                @endphp
+                @if ($isPick && $i === 0 && $isRec)
+                    <div class="pt-1 text-[11px] font-semibold uppercase tracking-wide" style="color:#6ee7b7">Рекомендовано</div>
+                @endif
+                @if ($isPick && ! $isRec && ($i === 0 || $prevRec))
+                    <div class="pt-3 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{{ $smartMode === 'add' && empty($smartAdd['group_id']) ? 'Все группы и дисциплины преподавателя' : 'Все дисциплины группы' }}</div>
+                @endif
+                <div role="button" tabindex="0" wire:click="selectSmartOption({{ $i }})" wire:island="smart" x-on:dblclick="$wire.applySmartOption({{ $i }})" wire:key="smart-{{ $smartTab }}-{{ $i }}"
+                    data-status="{{ $option['status'] }}"
+                    class="smart-opt {{ $smartSelected === $i ? 'is-selected' : '' }} w-full text-left p-2.5 rounded-lg border text-xs transition {{ $smartSelected === $i ? 'border-sky-400 bg-sky-500/10' : 'border-zinc-700/60 hover:border-zinc-500' }}"
+                    @if ($isRec && $smartSelected !== $i) style="border-color: rgba(16,185,129,.6); background: rgba(16,185,129,.07);" @endif>
+                    @if ($isRec)
+                        <div class="mb-1"><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold" style="background: rgba(16,185,129,.2); color: #6ee7b7">★ Наиболее подходящий · подобрано алгоритмом</span></div>
+                    @endif
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full shrink-0" style="background-color: {{ $dot }}"></span>
+                        <span class="font-semibold text-zinc-100">{{ $label }}</span>
+                        @if (($option['action'] ?? '') === 'swap') <span class="text-sky-300">обмен</span> @endif
+                        @if (! empty($option['hint']) && ! $isPick) <span class="ml-auto text-zinc-500">{{ $option['hint'] }}</span> @endif
+                    </div>
+                    @if (! empty($option['hint']) && $isPick)
+                        <div class="pl-4 text-zinc-500">{{ $option['hint'] }}</div>
+                    @endif
+                    @if ($isRec && ! empty($option['why']))
+                        <div class="pl-4 mt-0.5" style="color:#6ee7b7">Почему: {{ implode('; ', $option['why']) }}</div>
+                    @endif
+                    @if ($smartSelected === $i || $option['status'] !== 'ok')
+                        @foreach ($option['messages'] as $m)
+                            <div class="mt-0.5 pl-4" style="color: {{ ['bad' => '#f87171', 'warn' => '#fcd34d', 'good' => '#6ee7b7'][$m['level']] ?? '#a1a1aa' }}">• {{ $m['text'] }}</div>
+                        @endforeach
+                    @endif
+                    @if ($smartSelected === $i)
+                        <button type="button" wire:click.stop="applySmart" wire:loading.attr="disabled"
+                            class="mt-2 w-full px-3 py-1.5 rounded-md font-semibold text-xs text-white disabled:opacity-40"
+                            style="background: {{ $option['status'] === 'warn' ? '#d97706' : ($option['status'] === 'bad' ? '#52525b' : '#059669') }}">
+                            {{ in_array($option['status'], ['warn', 'bad'], true) ? 'Подтвердить и применить' : ($smartMode === 'add' ? 'Добавить' : ($smartTab === 'replace' ? 'Заменить' : 'Применить')) }}
+                        </button>
+                    @endif
+                </div>
+            @empty
+                <p class="text-xs text-zinc-500 py-4 text-center">
+                    {{ $smartMode === 'add' ? (empty($smartAdd['group_id']) ? 'У преподавателя нет дисциплин в этом семестре у групп, свободных в эту пару' : 'У группы нет дисциплин с назначенными преподавателями в этом семестре') : ['time' => 'Свободных мест для переноса на этой неделе нет', 'teacher' => 'Других преподавателей этой дисциплины нет', 'room' => 'Других свободных кабинетов в этом корпусе нет (или пара «д/о»/физкультура)', 'replace' => 'Заменить нечем: у группы нет других дисциплин с назначенными преподавателями (физкультура и пары по подгруппам не заменяются)'][$smartTab] }}
+                </p>
+            @endforelse
+        </div>
+        @endif
+
+        <div class="flex justify-between text-xs pt-1">
+            @if ($smartMode === 'add')
+                <button wire:click="openManualAdd" class="text-zinc-400 hover:text-zinc-200 underline">Добавить вручную</button>
+            @else
+                <button wire:click="openManualEdit" class="text-zinc-400 hover:text-zinc-200 underline">Редактировать вручную</button>
+                <button wire:click="deleteLesson({{ $smartLessonId }})" wire:confirm="Удалить занятие?" class="text-red-400 hover:text-red-300">Удалить</button>
+            @endif
+        </div>
+        <p class="text-[11px] text-zinc-500">Нажмите на вариант, затем «{{ $smartMode === 'add' ? 'Добавить' : ($smartTab === 'replace' ? 'Заменить' : 'Применить') }}» в карточке (или двойной клик по варианту). Пару можно и перетащить мышкой — ячейки подсветятся.</p>
+        @if($smartConfirmPending)
+            <div class="rounded-lg border border-red-500/70 bg-red-950/60 p-3 text-xs text-red-100">
+                <div class="font-semibold text-red-200">Внимание диспетчеру</div>
+                <p class="mt-1">{{ $smartConfirmMessage ?: 'Действие нарушает одно или несколько правил.' }}</p>
+                <p class="mt-1 text-red-300">Подтвердить и применить изменение сразу?</p>
+                <div class="mt-3 flex justify-end gap-2">
+                    <button type="button" wire:click="$set('smartConfirmPending', false)" class="rounded-md bg-zinc-800 px-3 py-1.5 text-zinc-200 hover:bg-zinc-700">Отмена</button>
+                    <button type="button" wire:click="applySmart" class="rounded-md bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-500">Подтвердить</button>
+                </div>
+            </div>
+        @endif
+    </div>
+    @endteleport
+    @endif
+    @endisland
+
     {{-- ===== MODALS (unchanged logic, restyled) ===== --}}
 
     {{-- Edit / Add lesson modal --}}
     @if ($editing)
-        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50"
-            wire:click.self="cancelEdit">
-            <div class="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
-                <div class="px-6 py-4 border-b border-zinc-800 flex items-center justify-between">
-                    <h3 class="text-base font-semibold text-white">
-                        {{ $editDisciplineId > 0 ? 'Редактирование занятия' : 'Добавление занятия' }}
-                        @if ($editIsPublished)
-                            <span class="ml-2 text-[10px] px-2 py-0.5 rounded bg-amber-900/40 text-amber-400 border border-amber-700/40">Замена</span>
-                        @endif
-                    </h3>
-                    <button wire:click="cancelEdit" class="text-zinc-500 hover:text-zinc-300 transition">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                    </button>
-                </div>
-                <div class="p-6 space-y-4">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">{{ $editDisciplineId > 0 ? 'Редактирование занятия' : 'Добавление занятия' }} @if ($editIsPublished) <span class="ml-2 text-[10px] px-2 py-0.5 rounded bg-amber-900/40 text-amber-400 border border-amber-700/40">Замена</span> @endif</h3>
+            <button wire:click="cancelEdit" class="drawer__close">✕</button>
+        </div>
+<div class="space-y-4">
                     <div>
                         <label class="block text-xs font-semibold text-zinc-400 mb-1.5 uppercase tracking-wide">Дата</label>
                         <input type="date" wire:model="editDate"
@@ -501,7 +1059,7 @@
                                             @if($disc->code)
                                                 <span class="font-mono text-[10px] text-zinc-500 mr-1">[{{ $disc->code }}]</span>
                                             @endif
-                                            {{ $disc->name }}
+                                            {{ $disc->display_name }}
                                         </span>
                                         <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-500">
                                             {{ $disc->remaining_hours }}/{{ $disc->total_hours }} ч
@@ -587,6 +1145,15 @@
                             class="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-zinc-500 outline-none transition resize-none placeholder-zinc-600"
                             placeholder="Необязательно..."></textarea>
                     </div>
+                    @if($editIsPublished)
+                        <div>
+                            <label class="block text-xs font-semibold text-amber-400 mb-1.5 uppercase tracking-wide">Причина замены <span class="text-red-400">*</span></label>
+                            <input type="text" wire:model="editReason" placeholder="Напр.: замена преподавателя, перенос"
+                                class="w-full rounded-lg border border-amber-700/50 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-amber-500 outline-none transition placeholder-zinc-600">
+                            @error('editReason') <p class="mt-1 text-xs text-red-400">{{ $message }}</p> @enderror
+                            @error('editReason') @enderror
+                        </div>
+                    @endif
                 </div>
                 <div class="px-6 py-4 bg-zinc-950/50 border-t border-zinc-800 flex justify-between items-center">
                     <button wire:click="deleteLesson({{ $editingLessonId }})" wire:confirm="Удалить занятие?"
@@ -602,23 +1169,19 @@
                         </button>
                     </div>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 
     {{-- Conflict modal --}}
     @if ($showConflictModal)
-        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50"
-            wire:click.self="$set('showConflictModal', false)">
-            <div class="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[85vh] overflow-hidden flex flex-col">
-                <div class="px-6 py-4 border-b border-zinc-800 flex items-center justify-between shrink-0">
-                    <h3 class="text-base font-semibold text-white">Конфликты в расписании</h3>
-                    <button wire:click="autoFixConflicts"
-                        class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-sm font-medium transition">
-                        Автоисправление
-                    </button>
-                </div>
-                <div class="p-6 overflow-y-auto flex-1">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Конфликты в расписании</h3>
+            <button wire:click="$set('showConflictModal', false)" class="drawer__close">✕</button>
+        </div>
+<div class="overflow-y-auto flex-1">
                     @if (empty($conflicts))
                         <div class="p-4 bg-emerald-900/20 border border-emerald-700/40 rounded-lg text-sm text-emerald-400">
                             Конфликтов не найдено.
@@ -691,17 +1254,19 @@
                     <button wire:click="$set('showConflictModal', false)"
                         class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-sm transition">Закрыть</button>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 
     {{-- Resolve conflict modal --}}
     @if ($resolvingConflictId)
-        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50"
-            wire:click.self="$set('resolvingConflictId', null)">
-            <div class="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-md p-6">
-                <h3 class="text-base font-semibold text-white mb-4">Разрешение конфликта</h3>
-                <label class="block text-xs font-semibold text-zinc-400 mb-1.5 uppercase tracking-wide">Примечание</label>
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Разрешение конфликта</h3>
+            <button wire:click="$set('resolvingConflictId', null)" class="drawer__close">✕</button>
+        </div>
+<label class="block text-xs font-semibold text-zinc-400 mb-1.5 uppercase tracking-wide">Примечание</label>
                 <textarea wire:model="resolutionNote" rows="3"
                     class="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-zinc-500 outline-none transition resize-none"
                     placeholder="Опишите, как разрешён конфликт..."></textarea>
@@ -711,17 +1276,19 @@
                     <button wire:click="resolveConflict"
                         class="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-semibold transition">Подтвердить</button>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 
     {{-- Share modal --}}
     @if ($showShareModal)
-        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50"
-            wire:click.self="$set('showShareModal', false)">
-            <div class="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-md p-6">
-                <h3 class="text-base font-semibold text-white mb-4">Поделиться расписанием</h3>
-                <div class="space-y-3">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Поделиться расписанием</h3>
+            <button wire:click="$set('showShareModal', false)" class="drawer__close">✕</button>
+        </div>
+<div class="space-y-3">
                     <div>
                         <label class="block text-xs font-semibold text-zinc-400 mb-1.5 uppercase tracking-wide">Тип ссылки</label>
                         <select wire:model.live="shareType"
@@ -784,41 +1351,25 @@
                     <button wire:click="$set('showShareModal', false)"
                         class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-sm transition">Закрыть</button>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 
     {{-- Export Date Picker Modal --}}
     @if($showExportModal)
-        <div
-            class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-            wire:click.self="closeExportModal"
-        >
-            <div class="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden">
-
-                {{-- Header --}}
-                <div class="flex items-center justify-between px-6 py-4 border-b border-zinc-700 bg-indigo-950/60">
-                    <div>
-                        <h3 class="text-lg font-semibold text-white">Экспорт расписания</h3>
-                        @php $v = \App\Models\ScheduleVersion::find($versionId); @endphp
-                        @if($v)
-                            <p class="text-sm text-zinc-400 mt-0.5">
-                                {{ $v->name }}
-                                &nbsp;·&nbsp;
-                                {{ $v->date_from?->format('d.m.Y') }} — {{ $v->date_to?->format('d.m.Y') }}
-                            </p>
-                        @endif
-                    </div>
-                    <button wire:click="closeExportModal" class="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-700 transition">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                    </button>
-                </div>
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Экспорт расписания</h3>
+            <button wire:click="closeExportModal" class="drawer__close">✕</button>
+        </div>
 
                 {{-- Body --}}
-                <div class="px-6 py-5">
+                <div>
                     <p class="text-sm text-zinc-400 mb-4">
-                        Выберите дату для формирования расписания по кафедрам.
-                        Формат: <strong class="text-white">1 лист = 1 кафедра</strong>, группы в 3 колонки.
+                        Выберите дату и файл: <strong class="text-white">2–4 курсы</strong> — 1 лист = 1 кафедра;
+                        <strong class="text-white">1 курс</strong> — отдельный файл, все группы 1 курса на одном листе;
+                        <strong class="text-white">Оба файла</strong> — архив с двумя файлами. Группы в 3 колонки.
                     </p>
 
                     @php $dates = $this->availableExportDates; @endphp
@@ -830,13 +1381,11 @@
                     @else
                         <div class="grid grid-cols-3 gap-2 max-h-72 overflow-y-auto pr-1">
                             @foreach($dates as $date)
-                                <a
-                                    href="{{ route('schedule.export.download', [$versionId, $date['value']]) }}"
-                                    target="_blank"
-                                    class="flex flex-col items-center justify-center gap-1 px-3 py-3 rounded-xl border text-center transition-all
+                                <div
+                                    class="flex flex-col items-center justify-center gap-1.5 px-2 py-2.5 rounded-xl border text-center
                                         {{ $date['hasLessons']
-                                            ? 'border-indigo-500/50 bg-indigo-950/60 hover:bg-indigo-900/60 text-indigo-300'
-                                            : 'border-zinc-700 bg-zinc-800/50 hover:bg-zinc-700/50 text-zinc-400' }}"
+                                            ? 'border-indigo-500/50 bg-indigo-950/60 text-indigo-300'
+                                            : 'border-zinc-700 bg-zinc-800/50 text-zinc-400' }}"
                                 >
                                     <span class="text-xs font-semibold uppercase tracking-wide opacity-60">
                                         {{ $date['dayLabel'] }}
@@ -844,10 +1393,15 @@
                                     <span class="text-base font-bold leading-tight">
                                         {{ $date['dateLabel'] }}
                                     </span>
-                                    @if($date['hasLessons'])
-                                        <span class="w-1.5 h-1.5 rounded-full bg-indigo-400 mt-0.5"></span>
-                                    @endif
-                                </a>
+                                    <div class="flex flex-col gap-1 w-full mt-0.5">
+                                        <a href="{{ route('schedule.export.download', [$versionId, $date['value'], 'both']) }}"
+                                           class="text-xs font-semibold rounded-md px-1.5 py-1 bg-indigo-500 hover:bg-indigo-400 text-white">Оба файла (zip)</a>
+                                        <a href="{{ route('schedule.export.download', [$versionId, $date['value'], 'senior']) }}" target="_blank"
+                                           class="text-xs rounded-md px-1.5 py-1 bg-indigo-600/30 hover:bg-indigo-600/60 text-white">2–4 курсы</a>
+                                        <a href="{{ route('schedule.export.download', [$versionId, $date['value'], 'first']) }}" target="_blank"
+                                           class="text-xs rounded-md px-1.5 py-1 bg-emerald-600/30 hover:bg-emerald-600/60 text-white">1 курс</a>
+                                    </div>
+                                </div>
                             @endforeach
                         </div>
 
@@ -859,13 +1413,13 @@
                 </div>
 
                 {{-- Footer --}}
-                <div class="px-6 py-4 border-t border-zinc-700 flex justify-end">
+                <div class="pt-4 mt-4 border-t border-zinc-700 flex justify-end">
                     <button wire:click="closeExportModal"
                         class="px-4 py-2 text-sm text-zinc-400 hover:text-white transition">
                         Закрыть
                     </button>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 </div>

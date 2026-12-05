@@ -1,0 +1,1696 @@
+/* ============================================================================
+   Оформление дизайн-системы: плотная тёмная компоновка.
+
+   Почему отдельный файл, а не input.css. Компонентные классы там собраны из
+   @apply, и любая правка требует пересборки Tailwind. У колледжа на сервере
+   нет ни Node, ни разработчика, а внешний вид правится чаще всего — поэтому
+   всё, что касается вида, лежит здесь обычным CSS и подключается ПОСЛЕ
+   собранного app.css, переопределяя его.
+
+   Здесь только внешний вид. Разметка, отступы внутри страниц и утилиты
+   остаются на Tailwind: переписывать 159 шаблонов ради смены оформления
+   нельзя, это гарантированные регрессии.
+
+   Правила компоновки (то, чего не хватало):
+     • одна карточка = один вопрос, заголовок карточки отвечает на него;
+     • действия карточки — в её шапке справа, а не разбросаны по телу;
+     • число крупное, подпись мелкая и приглушённая — глаз цепляется за цифру;
+     • акцентный цвет только на действии и активном пункте, не на украшениях.
+   ========================================================================= */
+
+/* ── Палитра ───────────────────────────────────────────────────────────────
+   Тёмная — основная (референс). Поверхности различаются по светлоте, а не по
+   рамке: на тёмном фоне рамки дают сетку из линий и визуальный шум.        */
+:root {
+  color-scheme: dark;
+
+  /* Фон приложения и слои поверх него.
+     Обновлен в соответствии с Foto 2: теплый угольно-темный оттенок */
+  --c-canvas: 14 15 17; /* #0e0f11 — фон приложения */
+  --c-surface: 22 23 27; /* #16171b — карточки, сайдбары */
+  --c-elevated: 31 32 38; /* #1f2026 — вложенные виджеты, поля ввода */
+  --c-header: 17 18 21; /* #111215 — топбар */
+  --c-ink: 243 244 246; /* #f3f4f6 — основной текст */
+
+  /* Бренд-акцент: изумрудно-зеленый (Foto 2) */
+  --c-brand-50: 236 253 245;   /* #ecfdf5 */
+  --c-brand-100: 209 250 229;  /* #d1fae5 */
+  --c-brand-500: 0 200 83;     /* #00c853 — сочный зеленый */
+  --c-brand-600: 0 180 70;     /* #00b446 */
+  --c-brand-700: 0 150 55;     /* #009637 */
+
+  /* Нейтраль: 50 — самый тёмный, 900 — самый светлый (Foto 2) */
+  --c-slate-50: 18 19 22;      /* #121316 */
+  --c-slate-100: 26 27 32;     /* #1a1b20 */
+  --c-slate-200: 30 31 37;     /* #1e1f25 — рамка: еле заметна на surface */
+  --c-slate-300: 42 43 51;     /* #2a2b33 */
+  --c-slate-400: 110 112 125;  /* #6e707d */
+  --c-slate-500: 150 152 165;  /* #9698a5 — вторичный текст */
+  --c-slate-600: 180 182 195;  /* #b4b6c3 */
+  --c-slate-700: 210 212 225;  /* #d2d4e1 */
+  --c-slate-800: 230 232 240;  /* #e6e8f0 */
+  --c-slate-900: 243 244 246;  /* #f3f4f6 */
+
+  /* Статусы: приглушённая заливка + читаемый текст поверх */
+  --c-ok-bg: 18 44 32;
+  --c-ok-fg: 0 200 83;
+  --c-warn-bg: 48 38 16;
+  --c-warn-fg: 250 204 21;
+  --c-bad-bg: 52 22 26;
+  --c-bad-fg: 248 113 113;
+  --c-info-bg: 20 36 60;
+  --c-info-fg: 125 179 255;
+
+  --radius-card: 16px;
+  --radius-control: 10px;
+
+  /* Ширина правой панели — ОДНО место на всё приложение. */
+  --w-detail: 420px;
+}
+
+/* Светлая тема остаётся: класс есть с проектора и для печати ведомостей. */
+:root.light {
+  color-scheme: light;
+
+  --c-canvas: 247 249 252;
+  --c-surface: 255 255 255;
+  --c-elevated: 243 247 250;
+  --c-header: 255 255 255;
+  --c-ink: 20 31 45;
+
+  /* Бренд-акцент для светлой темы */
+  --c-brand-50: 240 253 250;
+  --c-brand-100: 204 251 241;
+  --c-brand-500: 13 148 136;
+  --c-brand-600: 15 118 110;
+  --c-brand-700: 17 94 89;
+
+  --c-slate-50: 248 250 252;
+  --c-slate-100: 241 245 249;
+  --c-slate-200: 226 232 240;
+  --c-slate-300: 203 213 225;
+  --c-slate-400: 148 163 184;
+  --c-slate-500: 100 116 139;
+  --c-slate-600: 71 85 105;
+  --c-slate-700: 51 65 85;
+  --c-slate-800: 30 41 59;
+  --c-slate-900: 15 23 42;
+
+  --c-ok-bg: 220 252 231;
+  --c-ok-fg: 4 120 87;
+  --c-warn-bg: 254 243 199;
+  --c-warn-fg: 146 86 0;
+  --c-bad-bg: 254 226 226;
+  --c-bad-fg: 185 28 28;
+  --c-info-bg: 224 242 254;
+  --c-info-fg: 3 105 161;
+}
+
+/* ── Основа страницы ─────────────────────────────────────────────────────── */
+body {
+  background: rgb(var(--c-canvas));
+  color: rgb(var(--c-ink));
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Ширина контента: референс использует всю ширину экрана, а не колонку по
+   центру — на 27" колонка в 1152px оставляет половину монитора пустой. */
+.page {
+  max-width: 100%;
+  padding-inline: 0;
+}
+
+/* ── Карточка ─────────────────────────────────────────────────────────────
+   Тень убрана: на тёмном фоне она не читается и только мылит край. Слои
+   разделяют светлота фона и тонкая рамка #2d2d2d, как в референсе.
+   Воздуха больше (24px против 16px) — в референсе карточка дышит, и именно
+   это, а не цвет, делает её похожей на карточку, а не на таблицу.         */
+.card {
+  background: rgb(var(--c-surface));
+  border: 1px solid rgb(var(--c-slate-200) / 0.5);
+  border-radius: var(--radius-card);
+  box-shadow: none;
+}
+:root.light .card {
+  border-color: rgb(var(--c-slate-200));
+}
+
+/* Отступ — через :where(), у которого нулевая специфичность.
+
+   Это не украшательство, а исправление регрессии. theme.css подключается
+   ПОСЛЕ собранного app.css, поэтому обычное `.card { padding }` побеждало
+   любую утилиту Tailwind при равной специфичности. В приложении 57 мест
+   вида `class="card p-0"` — таблицы, списки, аккордеоны, — и все они молча
+   получили внутреннюю рамку в 24px, которую разметка отменить не могла.
+
+   `:where(.card)` весит ноль, поэтому `p-0`, `p-3`, `py-12` снова работают,
+   а карточка без утилит по-прежнему получает отступ по умолчанию.        */
+:where(.card) {
+  padding: 1.5rem;
+}
+
+/* Шапка карточки: заголовок слева, действия справа — одинаково везде,
+   чтобы не искать глазами, где на этот раз кнопка. */
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+.card-title {
+  font-size: 1.0625rem;
+  font-weight: 500;
+  color: rgb(var(--c-ink));
+  letter-spacing: -0.01em;
+}
+.card-sub {
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  color: rgb(var(--c-slate-500));
+}
+
+/* Кнопка-чип в шапке карточки («View Timeline», «Since Start» в референсе):
+   нейтральная таблетка, не конкурирующая с акцентом. */
+.card-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+  border-radius: 8px;
+  background: rgb(var(--c-slate-100));
+  padding: 0.3125rem 0.75rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: rgb(var(--c-slate-500));
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.card-chip:hover {
+  background: rgb(var(--c-slate-200));
+  color: rgb(var(--c-ink));
+}
+
+/* ── Плитка показателя ────────────────────────────────────────────────────
+   Крупное число, мелкая подпись, дельта рядом. Полоса слева убрана: в
+   референсе роль разделителя играет сам фон карточки.                     */
+.stat-card {
+  background: rgb(var(--c-surface));
+  border: 1px solid rgb(var(--c-slate-200) / 0.6);
+  border-left-width: 1px;
+  border-radius: var(--radius-card);
+  padding: 1rem 1.125rem;
+  display: block;
+}
+.stat-label {
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: rgb(var(--c-slate-400));
+}
+.stat-value {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: rgb(var(--c-ink));
+  font-variant-numeric: tabular-nums;
+  margin-top: 0.25rem;
+}
+.stat-delta {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.stat-delta.is-up {
+  color: rgb(var(--c-ok-fg));
+}
+.stat-delta.is-down {
+  color: rgb(var(--c-bad-fg));
+}
+
+/* ── Баннер главного действия ────────────────────────────────────────────
+   В референсе на этом месте промо-блок с градиентом. У системы промо нет,
+   поэтому место отдано под то, что действительно надо сделать сегодня: тот
+   же вес на экране, но польза вместо рекламы.                             */
+.hero-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  border: 1px solid rgb(var(--c-slate-200));
+  /* Подложка сама по себе почти нейтральная: цвет в баннер приносят
+     геометрические плоскости, а не заливка фона. Залитый акцентом баннер
+     перетягивает на себя весь экран и обесценивает кнопки действий. */
+  background: linear-gradient(100deg, rgb(33 33 29) 0%, rgb(21 21 21) 55%);
+  padding: 1.75rem 1.5rem;
+  min-height: 11rem;
+  display: flex;
+  align-items: center;
+}
+:root.light .hero-banner {
+  background: linear-gradient(100deg, rgb(var(--c-brand-500) / 0.08) 0%, rgb(var(--c-surface)) 55%);
+}
+@media (min-width: 640px) {
+  .hero-banner {
+    padding: 2rem;
+    min-height: 12rem;
+  }
+}
+
+/* Текст занимает левую половину и не залезает на декор: в референсе
+   типографика и геометрия делят баннер пополам и не накладываются. */
+.hero-banner__text {
+  position: relative;
+  z-index: 2;
+  max-width: 34rem;
+}
+.hero-banner__title {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: rgb(var(--c-ink) / 0.92);
+  text-wrap: balance;
+}
+@media (min-width: 640px) {
+  .hero-banner__title {
+    font-size: 1.875rem;
+  }
+}
+.hero-banner__sub {
+  margin-top: 0.625rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: rgb(var(--c-slate-500));
+}
+
+/* Косые плоскости из референса: чистая геометрия, без картинок — картинку
+   пришлось бы возить с собой в каждую установку, а цветовая тема у каждого
+   заведения своя, и картинка бы с ней разъехалась.
+
+   На узком экране декор убирается совсем: под текстом он превращается в
+   мутные пятна и мешает читать заголовок.                                  */
+.hero-banner__decor {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+@media (min-width: 768px) {
+  .hero-banner__decor {
+    display: block;
+  }
+}
+/* Мягкое свечение и заливка правого края — на них ложатся плоскости. */
+.hero-banner__decor::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 50%;
+  background: linear-gradient(to bottom left, rgb(var(--c-brand-500) / 0.18), transparent 65%);
+}
+.hero-banner__decor::after {
+  content: "";
+  position: absolute;
+  right: -3rem;
+  top: -2rem;
+  width: 20rem;
+  height: 20rem;
+  border-radius: 999px;
+  background: rgb(var(--c-brand-500) / 0.12);
+  filter: blur(64px);
+}
+
+.hero-banner__shape {
+  position: absolute;
+  border-radius: 8px;
+  background: linear-gradient(150deg, rgb(var(--c-brand-500) / 0.65), rgb(var(--c-brand-700) / 0.15));
+}
+/* Разные углы и размеры: одинаково повёрнутые прямоугольники читаются как
+   узор-обои, а в референсе это осколки, летящие в одном направлении. */
+.hero-banner__shape--1 {
+  right: 8rem;
+  top: 2.5rem;
+  width: 6rem;
+  height: 10rem;
+  transform: rotate(25deg);
+  opacity: 0.85;
+}
+.hero-banner__shape--2 {
+  right: 15rem;
+  top: 5rem;
+  width: 3rem;
+  height: 5rem;
+  transform: rotate(-15deg);
+  opacity: 0.5;
+  background: linear-gradient(150deg, rgb(var(--c-ok-fg) / 0.45), transparent);
+}
+.hero-banner__shape--3 {
+  right: 2.5rem;
+  bottom: 2.5rem;
+  width: 8rem;
+  height: 2.5rem;
+  transform: rotate(-10deg);
+  border-radius: 4px;
+  opacity: 0.9;
+}
+.hero-banner__shape--4 {
+  right: -1rem;
+  top: 1rem;
+  width: 7rem;
+  height: 4rem;
+  transform: rotate(20deg);
+  opacity: 0.35;
+}
+
+/* Кнопка баннера крупнее обычной: это единственное действие блока и главное
+   действие экрана. Тач-таргет 44px соблюдается с запасом (§5.1). */
+.hero-banner__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  background: rgb(var(--c-brand-500));
+  color: #05130c;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: 0 8px 24px -10px rgb(var(--c-brand-500) / 0.9);
+}
+.hero-banner__cta:hover {
+  background: rgb(var(--c-brand-600));
+  box-shadow: 0 10px 30px -10px rgb(var(--c-brand-500) / 1);
+}
+.hero-banner__cta:active {
+  transform: translateY(1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-banner__cta {
+    transition: none;
+  }
+}
+
+/* ── Плитка показателя ───────────────────────────────────────────────────
+   Подпись, крупное число с бейджем, подстрочник. Порядок сверху вниз тот же,
+   что в референсе: взгляд идёт по числу, а подпись читается только при
+   необходимости уточнить.                                                 */
+.kpi {
+  background: rgb(var(--c-surface));
+  border: 1px solid rgb(var(--c-slate-200));
+  border-radius: var(--radius-card);
+  padding: 1.25rem;
+}
+.kpi__label {
+  font-size: 0.8125rem;
+  color: rgb(var(--c-slate-500));
+  margin-bottom: 0.25rem;
+}
+/* Пилюля выравнивается по нижнему краю цифры, а не по центру: в референсе
+   она «сидит» на базовой линии числа, из-за чего строка читается как одно
+   целое, а не как число и отдельно ярлык. */
+.kpi__row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.kpi__value {
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--c-ink));
+}
+.kpi__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.25rem;
+  border-radius: 999px;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.625rem;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  background: rgb(var(--c-brand-500) / 0.14);
+  color: rgb(var(--c-brand-500));
+}
+.kpi__badge--ok {
+  background: rgb(var(--c-ok-bg));
+  color: rgb(var(--c-ok-fg));
+}
+.kpi__badge--warn {
+  background: rgb(var(--c-warn-bg));
+  color: rgb(var(--c-warn-fg));
+}
+.kpi__badge--bad {
+  background: rgb(var(--c-bad-bg));
+  color: rgb(var(--c-bad-fg));
+}
+.kpi__badge-note {
+  font-weight: 500;
+  opacity: 0.75;
+}
+/* Разделительная линия убрана: в референсе подстрочник отделён воздухом, а
+   не чертой. Лишняя горизонталь в плитке 4 раза подряд превращает ряд
+   показателей в таблицу. */
+.kpi__note {
+  margin-top: 1rem;
+  font-size: 0.6875rem;
+  color: rgb(var(--c-slate-500));
+}
+
+/* ── Строки-списки (задачи, события) ─────────────────────────────────────
+   Разделители вместо карточек внутри карточки: вложенные рамки на тёмном
+   фоне съедают половину пространства и дробят взгляд.                     */
+.list-rows > * + * {
+  border-top: 1px solid rgb(var(--c-slate-200) / 0.7);
+}
+/* Строки просторные (по 12px сверху и снизу): в референсе между задачами
+   заметный воздух, и именно он отличает список дел от таблицы. */
+.list-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.875rem;
+  padding: 0.875rem 0;
+}
+.list-row:first-child {
+  padding-top: 0;
+}
+.list-row:last-child {
+  padding-bottom: 0;
+}
+/* Кнопка действия в строке: компактная, прижата вправо и не растягивает
+   строку по высоте. Акцентная — только когда действие срочное. */
+.list-row__action {
+  flex: none;
+  border-radius: 8px;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: rgb(var(--c-slate-100));
+  color: rgb(var(--c-ink));
+  transition: background-color 0.15s ease;
+}
+.list-row__action:hover {
+  background: rgb(var(--c-slate-200));
+}
+.list-row__action--accent {
+  background: rgb(var(--c-brand-500));
+  color: #05130c;
+}
+.list-row__action--accent:hover {
+  background: rgb(var(--c-brand-600));
+}
+.list-row__mark {
+  width: 3px;
+  align-self: stretch;
+  min-height: 2rem;
+  border-radius: 999px;
+  flex: none;
+  background: rgb(var(--c-slate-300));
+}
+.list-row__mark--bad {
+  background: rgb(var(--c-bad-fg));
+}
+.list-row__mark--warn {
+  background: rgb(var(--c-warn-fg));
+}
+/* Квадратная плашка иконки события (референс): 36px, скруглённая, иконка
+   внутри. Плашка, а не голая иконка, — чтобы лента событий читалась как
+   список строк одинаковой высоты, а не как рваный текст. */
+.list-row__icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  border-radius: 10px;
+  background: rgb(var(--c-elevated));
+  border: 1px solid rgb(var(--c-slate-200) / 0.7);
+  color: rgb(var(--c-slate-500));
+}
+.list-row__icon--ok {
+  background: rgb(var(--c-ok-bg));
+  border-color: rgb(var(--c-ok-fg) / 0.25);
+  color: rgb(var(--c-ok-fg));
+}
+.list-row__icon--brand {
+  background: rgb(var(--c-brand-500) / 0.12);
+  border-color: rgb(var(--c-brand-500) / 0.25);
+  color: rgb(var(--c-brand-500));
+}
+.list-row__icon--warn {
+  background: rgb(var(--c-warn-bg));
+  border-color: rgb(var(--c-warn-fg) / 0.25);
+  color: rgb(var(--c-warn-fg));
+}
+.list-row__icon--bad {
+  background: rgb(var(--c-bad-bg));
+  border-color: rgb(var(--c-bad-fg) / 0.25);
+  color: rgb(var(--c-bad-fg));
+}
+
+/* Дата слева в списке задач (референс: «Apr 14 – Apr 16» отдельной колонкой).
+   Фиксированная ширина и табличные цифры — иначе описания задач не
+   выравниваются между строками и список выглядит рваным. */
+.list-row__date {
+  flex: none;
+  width: 6.5rem;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: rgb(var(--c-slate-400));
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 479px) {
+  .list-row__date {
+    width: 4rem;
+  }
+}
+
+/* ── Столбчатый график ───────────────────────────────────────────────── */
+.chart-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  height: 9rem;
+}
+.chart-bars__col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  height: 100%;
+}
+.chart-bars__track {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  border-radius: 8px;
+  background: rgb(var(--c-slate-100));
+  overflow: hidden;
+}
+.chart-bars__fill {
+  width: 100%;
+  border-radius: 8px;
+  background: rgb(var(--c-brand-500));
+  min-height: 2px;
+}
+.chart-bars__label {
+  font-size: 0.625rem;
+  color: rgb(var(--c-slate-400));
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Кнопки ──────────────────────────────────────────────────────────────
+   Акцент — единственная заливка на экране. Остальные кнопки нейтральны,
+   иначе внимание расходится и «главное действие» перестаёт читаться.     */
+.btn {
+  border-radius: var(--radius-control);
+  font-weight: 500;
+}
+.btn-primary {
+  background: rgb(var(--c-brand-500));
+  color: #05130c;
+  box-shadow: none;
+}
+:root.light .btn-primary {
+  color: #fff;
+}
+.btn-primary:hover {
+  background: rgb(var(--c-brand-600));
+}
+.btn-outline {
+  background: rgb(var(--c-elevated));
+  border-color: rgb(var(--c-slate-200) / 0.8);
+  color: rgb(var(--c-ink));
+  box-shadow: none;
+}
+.btn-outline:hover {
+  border-color: rgb(var(--c-slate-300));
+  background: rgb(var(--c-slate-100));
+  color: rgb(var(--c-ink));
+}
+.btn-ghost {
+  color: rgb(var(--c-slate-500));
+}
+.btn-ghost:hover {
+  background: rgb(var(--c-slate-100));
+  color: rgb(var(--c-ink));
+}
+
+/* ── Поля ввода ──────────────────────────────────────────────────────────
+   Поле темнее карточки: на тёмном фоне «вдавленное» читается как поле,
+   а светлое выглядит кнопкой.                                            */
+input[type="text"],
+input[type="search"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+input[type="date"],
+input[type="time"],
+input[type="url"],
+input[type="tel"],
+select,
+textarea {
+  background: rgb(var(--c-elevated)) !important;
+  border-color: rgb(var(--c-slate-200) / 0.9) !important;
+  border-radius: var(--radius-control) !important;
+  color: rgb(var(--c-ink)) !important;
+}
+input::placeholder,
+textarea::placeholder {
+  color: rgb(var(--c-slate-400)) !important;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: rgb(var(--c-brand-500)) !important;
+  box-shadow: 0 0 0 3px rgb(var(--c-brand-500) / 0.25) !important;
+}
+
+/* ── Таблицы ─────────────────────────────────────────────────────────────
+   Плотные строки, разделители вместо рамок, шапка приглушена.            */
+table {
+  border-collapse: collapse;
+}
+thead th {
+  font-size: 0.6875rem !important;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  font-weight: 600;
+  color: rgb(var(--c-slate-400)) !important;
+  background: transparent !important;
+  border-bottom: 1px solid rgb(var(--c-slate-200) / 0.7);
+  padding-top: 0.5rem !important;
+  padding-bottom: 0.5rem !important;
+}
+tbody tr {
+  border-bottom: 1px solid rgb(var(--c-slate-200) / 0.45);
+}
+tbody tr:last-child {
+  border-bottom: none;
+}
+tbody tr:hover {
+  background: rgb(var(--c-slate-100) / 0.6);
+}
+tbody td {
+  padding-top: 0.625rem !important;
+  padding-bottom: 0.625rem !important;
+  font-size: 0.875rem;
+}
+
+/* ── Навигация ───────────────────────────────────────────────────────────
+   Активный пункт — мягкая заливка акцентом, а не сплошная плашка: сплошная
+   на тёмном фоне выжигает угол экрана.                                   */
+.nav-item {
+  border-radius: var(--radius-control);
+  color: rgb(var(--c-slate-500));
+}
+.nav-item:hover {
+  background: rgb(var(--c-slate-100));
+  color: rgb(var(--c-ink));
+}
+.nav-item-active,
+.nav-item-active:hover {
+  background: rgb(var(--c-brand-500) / 0.14);
+  color: rgb(var(--c-brand-500));
+  box-shadow: none;
+}
+
+.tab {
+  border-radius: var(--radius-control);
+  color: rgb(var(--c-slate-500));
+}
+.tab-active {
+  background: rgb(var(--c-brand-500) / 0.14);
+  color: rgb(var(--c-brand-500));
+  font-weight: 600;
+}
+
+/* ── Бейджи и оценки ─────────────────────────────────────────────────────
+   Цвет никогда не единственный носитель смысла (§4.2): рядом всегда текст.
+   Здесь только приглушение фона под тёмную тему.                         */
+.badge {
+  border: 1px solid transparent;
+  font-weight: 500;
+}
+.grade-4 {
+  background: rgb(var(--c-slate-200));
+  color: rgb(var(--c-ink));
+}
+.grade-empty {
+  background: rgb(var(--c-elevated));
+  color: rgb(var(--c-slate-400));
+}
+.score-mid {
+  background: rgb(var(--c-slate-200));
+  color: rgb(var(--c-slate-700));
+  border-color: rgb(var(--c-slate-300));
+}
+
+/* ── Виджет правой панели ────────────────────────────────────────────────
+   Вложенная карточка на фоне сайдбара: она на слой выше (#1f1f1f поверх
+   #171717), поэтому читается как отдельный блок без жирной рамки.        */
+.widget {
+  background: rgb(var(--c-elevated));
+  border: 1px solid rgb(var(--c-slate-200));
+  border-radius: 12px;
+  padding: 1.25rem;
+}
+.widget__label {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgb(var(--c-slate-500));
+  margin-bottom: 0.25rem;
+}
+.widget__value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--c-ink));
+}
+.widget__unit {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: rgb(var(--c-slate-500));
+}
+.widget__delta {
+  font-size: 0.75rem;
+  font-weight: 500;
+  flex: none;
+}
+.widget__delta--up {
+  color: rgb(var(--c-ok-fg));
+}
+.widget__delta--down {
+  color: rgb(var(--c-bad-fg));
+}
+.widget__tag {
+  flex: none;
+  border-radius: 6px;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.625rem;
+  font-weight: 700;
+  background: rgb(var(--c-brand-500) / 0.12);
+  color: rgb(var(--c-brand-500));
+}
+/* Спарклайн: график без осей и подписей — только форма тренда. Подписи в
+   виджете шириной 300px всё равно нечитаемы, а форму видно и так. */
+.widget__spark {
+  height: 3rem;
+  width: 100%;
+  margin-top: 1rem;
+}
+.widget__spark path {
+  vector-effect: non-scaling-stroke;
+}
+
+/* Быстрые действия: плитки 2×2 внизу панели. */
+.quick-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1rem 0.5rem;
+  min-height: 5.5rem;
+  border-radius: 12px;
+  border: 1px solid rgb(var(--c-slate-200));
+  background: rgb(var(--c-elevated));
+  text-align: center;
+  transition: border-color 0.15s ease;
+}
+.quick-action:hover {
+  border-color: rgb(var(--c-brand-500));
+}
+.quick-action__icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 8px;
+  background: rgb(var(--c-slate-100));
+  color: rgb(var(--c-slate-500));
+  transition: color 0.15s ease;
+}
+.quick-action:hover .quick-action__icon {
+  color: rgb(var(--c-brand-500));
+}
+.quick-action__label {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: rgb(var(--c-slate-500));
+}
+.quick-action:hover .quick-action__label {
+  color: rgb(var(--c-ink));
+}
+
+/* ── Топбар ──────────────────────────────────────────────────────────────
+   Чуть темнее карточек (#131313 против #171717): шапка должна отступать на
+   задний план, а не соревноваться с содержимым за внимание.               */
+.header-bar {
+  background: rgb(var(--c-header));
+  border-bottom: 1px solid rgb(var(--c-slate-200));
+}
+
+/* ── Пункт узкого рельса ─────────────────────────────────────────────────
+   44×44 — тач-таргет (§5.1), даже когда иконка 20px.                      */
+.rail-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  border-radius: var(--radius-control);
+  color: rgb(var(--c-slate-500));
+  transition: background-color 0.15s ease, color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.rail-item:hover {
+  background: rgb(var(--c-elevated));
+  color: rgb(var(--c-ink));
+}
+.rail-item--active {
+  background: rgb(var(--c-brand-500) / 0.14);
+  color: rgb(var(--c-brand-500));
+}
+.rail-item--active:hover {
+  background: rgb(var(--c-brand-500) / 0.2);
+  color: rgb(var(--c-brand-500));
+}
+/* Полоса у левого края рельса — «вы здесь». Выносится за пределы кнопки,
+   поэтому рельс не должен резать overflow по горизонтали. */
+.rail-item__bar {
+  position: absolute;
+  left: -0.625rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 1.5rem;
+  border-radius: 0 3px 3px 0;
+  background: rgb(var(--c-brand-500));
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-item {
+    transition: none;
+  }
+}
+
+/* ── Экран входа: фото слева, форма справа ───────────────────────────────
+   Единственная страница, которую видят до авторизации. Поэтому здесь важнее
+   обычного, чтобы форма была видна сразу и не пряталась под картинкой.    */
+.auth-page {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh; /* мобильный Safari: 100vh уезжает под адресную строку */
+  grid-template-columns: 1fr;
+  background: rgb(var(--c-canvas));
+}
+@media (min-width: 1024px) {
+  .auth-page {
+    /* Фото шире формы: колонка ввода дальше 30rem не становится читаемее,
+       а фотография с ростом ширины выигрывает. */
+    grid-template-columns: 1.1fr 1fr;
+  }
+}
+
+.auth-cover {
+  position: relative;
+  display: none;
+  overflow: hidden;
+}
+@media (min-width: 1024px) {
+  .auth-cover {
+    display: block;
+  }
+}
+.auth-cover__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Кадр смещён вверх: на фото заведения небо и крыша важнее асфальта, а
+     при object-fit: cover обрезается именно край. */
+  object-position: 50% 35%;
+}
+/* Пелена: снизу плотная — под текстом, сверху прозрачная. Ровная заливка
+   поверх всего кадра съела бы фотографию целиком. */
+.auth-cover__veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgb(10 10 10 / 0.92) 0%,
+    rgb(10 10 10 / 0.55) 35%,
+    rgb(10 10 10 / 0.12) 70%,
+    transparent 100%
+  );
+}
+.auth-cover__text {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 3rem;
+  color: #fff;
+}
+.auth-cover__title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  max-width: 22ch;
+}
+.auth-cover__sub {
+  margin-top: 0.75rem;
+  max-width: 34ch;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: rgb(255 255 255 / 0.75);
+}
+
+.auth-form {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1.25rem calc(2rem + env(safe-area-inset-bottom));
+  background: rgb(var(--c-surface));
+}
+@media (min-width: 1024px) {
+  .auth-form {
+    padding: 3rem;
+  }
+}
+/* Колонка ввода: 26rem. Шире — строка логина растягивается на пол-экрана и
+   глазу приходится возвращаться от конца поля к началу следующего. */
+.auth-form__inner {
+  width: 100%;
+  max-width: 26rem;
+}
+
+/* Внутренние отступы экрана входа — своими классами, а не утилитами.
+
+   Собранный app.css отстаёт от шаблонов (пересборка Tailwind в долгах), и
+   `mt-8`, `mb-8`, `mt-10` в нём просто отсутствуют — экран входа развалился
+   бы у пользователя, ничего не сломав в тестах. Экран входа единственный,
+   который видят до авторизации: если он поедет, войти будет некуда. */
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 2rem;
+}
+.auth-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: rgb(var(--c-ink));
+}
+.auth-sub {
+  margin-top: 0.375rem;
+  font-size: 0.875rem;
+  color: rgb(var(--c-slate-500));
+}
+.auth-body {
+  margin-top: 2rem;
+}
+/* Альтернативный вход (родитель по ссылке) отделён чертой: это другой
+   способ, а не ещё одно поле той же формы. */
+.auth-alt {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid rgb(var(--c-slate-200));
+  font-size: 0.875rem;
+  color: rgb(var(--c-slate-500));
+}
+.auth-help {
+  margin-top: 2.5rem;
+  font-size: 0.75rem;
+  color: rgb(var(--c-slate-500));
+}
+
+/* Превью фото входа в настройках заведения. Свой класс, а не утилиты:
+   `h-28` и `object-cover` в собранном app.css отсутствуют (пересборка
+   Tailwind в долгах), и превью схлопнулось бы в нулевую высоту. */
+.org-cover-preview {
+  display: block;
+  width: 100%;
+  height: 7rem;
+  object-fit: cover;
+}
+
+/* ── Панель инструментов списка ──────────────────────────────────────────
+   Поиск, фильтры, «Сбросить/Применить» и кнопки действий.
+
+   Раньше это была россыпь утилит с `flex-wrap` и `ml-auto` в шести шаблонах.
+   Пока контенту хватало ширины, всё стояло в строку; после появления второго
+   рельса ширина уменьшилась на 224px, и панель поехала: «Применить»
+   отрывалось от «Сбросить» и уезжало на отдельную строку в одиночестве.
+
+   Здесь порядок переноса задан явно. Ключевое: кнопки-пары не разрываются
+   (`toolbar__controls` — единый flex-элемент), а на новую строку уходит блок
+   целиком. Строка, переносящаяся кусками, выглядит сломанной; строка,
+   переносящаяся блоками, — просто компактной.                             */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* Форма фильтров занимает всё свободное место. min-width: 0 обязателен:
+   без него длинный placeholder не даёт полю сжиматься и выталкивает
+   действия за край. */
+.toolbar__filters {
+  display: flex;
+  flex: 1 1 20rem;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Поиск сжимается первым — это единственный элемент, у которого нет
+   «правильной» ширины.
+
+   Но и растягиваться на весь остаток он не должен: поле в 900px под запрос
+   из двух слов выглядит как ошибка вёрстки, а кнопки действий улетают к
+   противоположному краю экрана — от поиска до «Добавить» полметра мыши.
+   Отсюда потолок 24rem. */
+.toolbar__search {
+  position: relative;
+  flex: 1 1 14rem;
+  min-width: 11rem;
+  max-width: 24rem;
+}
+
+/* Выпадающие фильтры: сжимаются, но не схлопываются до нечитаемых. */
+.toolbar__filter {
+  position: relative;
+  flex: 0 1 11rem;
+  min-width: 8.5rem;
+}
+
+/* Кнопки формы — одним куском: «Сбросить» без «Применить» на отдельной
+   строке читается как оборванный интерфейс. */
+.toolbar__controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Действия прижаты вправо, пока помещаются; перенеслись — идут своей
+   строкой во всю ширину, а не болтаются посередине. */
+.toolbar__actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+@media (max-width: 1023px) {
+  .toolbar__actions {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+/* ── Второй рельс: разделы «от случая к случаю» ──────────────────────────
+   Навигация разделена по частоте обращения, а не по алфавиту: ежедневное —
+   иконками в первом рельсе, редкое — подписями во втором. Одиннадцать
+   безымянных иконок подряд в одном рельсе никто не запоминает, а с
+   подписями второй рельс читается списком.
+
+   Порог 1280px не случаен: 64 (рельс) + 224 (второй рельс) + 420 (панель
+   справа) = 708px хрома. На 1280px контенту остаётся 572px — минимум, при
+   котором таблицы журнала ещё читаются. Ниже второй рельс скрыт, и его
+   пункты показывает первый рельс иконками.                               */
+.subrail {
+  display: none;
+  width: 224px;
+  flex: 0 0 224px;
+  flex-direction: column;
+  min-height: 0;
+  background: rgb(var(--c-surface));
+  border-right: 1px solid rgb(var(--c-slate-200));
+}
+@media (min-width: 1280px) {
+  .subrail {
+    display: flex;
+  }
+  /* Второй рельс показывает те же пункты с подписями — дублировать их
+     иконками в первом не нужно. */
+  .rail-secondary {
+    display: none;
+  }
+}
+/* Кнопки сворачивания у второго рельса НЕТ, и это осознанно.
+
+   Она была и оказалась ловушкой: состояние хранилось в localStorage, то есть
+   один случайный клик убирал рельс навсегда — он не возвращался ни после
+   перезагрузки, ни на другой странице, и выглядело это как поломка, а не как
+   свёрнутая панель. Выигрыш (224px по требованию) не стоил постоянного
+   элемента навигации, который умеет исчезать без следа.
+
+   Если ширины не хватает — её не хватает всегда, и это вопрос порога
+   медиазапроса, а не кнопки. */
+
+/* Шапка навигации: название заведения.
+
+   Высота и нижняя граница в точности повторяют топбар, поэтому линия под
+   ними складывается в одну непрерывную черту через весь экран. Разъедься
+   они хотя бы на пиксель — получилась бы ступенька, которую видно сразу и
+   которую нечем объяснить.                                                */
+.subrail__brand {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 4rem;
+  padding: 0 1.25rem;
+  border-bottom: 1px solid rgb(var(--c-slate-200));
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: rgb(var(--c-ink));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.15s ease;
+}
+.subrail__brand:hover {
+  color: rgb(var(--c-brand-500));
+}
+
+.subrail__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.25rem 0.75rem 1.5rem;
+}
+
+/* Заголовок группы. Группы («Учебный процесс», «Администрирование») нужны
+   именно здесь: одиннадцать строк подряд без деления читаются как свалка. */
+.subrail-group {
+  padding: 0 0.75rem;
+  margin: 1.25rem 0 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgb(var(--c-slate-400));
+}
+.subrail-group:first-child {
+  margin-top: 0;
+}
+
+.subrail-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem; /* 44px — тач-таргет (§5.1) */
+  padding: 0 0.75rem;
+  border-radius: var(--radius-control);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: rgb(var(--c-slate-500));
+  transition: background-color 0.15s ease, color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.subrail-item:hover {
+  background: rgb(var(--c-elevated));
+  color: rgb(var(--c-ink));
+}
+.subrail-item--active {
+  background: rgb(var(--c-brand-500) / 0.14);
+  color: rgb(var(--c-brand-500));
+  font-weight: 600;
+}
+.subrail-item--active:hover {
+  background: rgb(var(--c-brand-500) / 0.2);
+  color: rgb(var(--c-brand-500));
+}
+
+/* ── Мобильный лист «Ещё» ────────────────────────────────────────────────
+   Выезжает снизу: до верхнего края экрана большим пальцем не дотянуться,
+   а «Ещё» нажимают именно им (§5.3).                                     */
+.nav-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  visibility: hidden;
+  pointer-events: none;
+}
+.nav-sheet.is-open {
+  visibility: visible;
+  pointer-events: auto;
+}
+.nav-sheet__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.5);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.nav-sheet.is-open .nav-sheet__backdrop {
+  opacity: 1;
+}
+.nav-sheet__panel {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 80vh;
+  background: rgb(var(--c-surface));
+  border-top: 1px solid rgb(var(--c-slate-200));
+  border-radius: 20px 20px 0 0;
+  transform: translateY(100%);
+  transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.nav-sheet.is-open .nav-sheet__panel {
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-sheet__backdrop,
+  .nav-sheet__panel {
+    transition: none;
+  }
+}
+/* Полоска-«ручка»: показывает, что лист тянется, до того как его потянут. */
+.nav-sheet__grip {
+  width: 2.25rem;
+  height: 0.25rem;
+  margin: 0.625rem auto 0;
+  border-radius: 999px;
+  background: rgb(var(--c-slate-300));
+  flex: none;
+}
+.nav-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.75rem 0.5rem 1.25rem;
+  flex: none;
+}
+.nav-sheet__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem 0.75rem 1.5rem;
+}
+
+.sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 3.25rem; /* крупнее рельсовых: сюда целятся большим пальцем */
+  padding: 0 0.75rem;
+  border-radius: 12px;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: rgb(var(--c-ink));
+  -webkit-tap-highlight-color: transparent;
+}
+.sheet-item:active {
+  background: rgb(var(--c-elevated));
+}
+.sheet-item--active {
+  background: rgb(var(--c-brand-500) / 0.12);
+  color: rgb(var(--c-brand-500));
+}
+.sheet-item__icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  border-radius: 10px;
+  background: rgb(var(--c-elevated));
+  color: rgb(var(--c-slate-500));
+}
+.sheet-item--active .sheet-item__icon {
+  background: rgb(var(--c-brand-500) / 0.16);
+  color: rgb(var(--c-brand-500));
+}
+/* В листе заголовками служат названия разделов — они и делят плоский список
+   на понятные блоки. Отступ чуть меньше, чем в рельсе: на телефоне экран
+   короткий, и лишний воздух гонит список под сгиб. */
+.nav-sheet .subrail-group {
+  margin: 1rem 0 0.25rem;
+}
+
+/* ── Area-график ─────────────────────────────────────────────────────────
+   Плавная линия с градиентной заливкой под ней. Геометрию считает
+   modules/common/charts.py, здесь только цвет и раскладка.                */
+.area-chart {
+  position: relative;
+  padding-left: 2.5rem;
+}
+.area-chart__svg {
+  display: block;
+  width: 100%;
+  height: 9.5rem;
+  overflow: visible;
+}
+@media (min-width: 1024px) {
+  .area-chart__svg {
+    height: 11rem;
+  }
+}
+.area-chart__grid {
+  stroke: rgb(var(--c-slate-200));
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+/* Нижняя граница области — сплошная, как в референсе: она задаёт «пол»
+   графика, без неё кривая висит в воздухе. */
+.area-chart__axis {
+  stroke: rgb(var(--c-slate-200));
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.area-chart__line {
+  fill: none;
+  stroke: rgb(var(--c-brand-500));
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Вторая линия — прошлый период для сравнения. Серая и тоньше: это фон для
+   основной, а не равноправный ряд. Две линии одного веса читаются как
+   «какая из них моя?». */
+.area-chart__line--muted {
+  fill: none;
+  stroke: rgb(var(--c-slate-400));
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.8;
+}
+.area-chart__fill {
+  stroke: none;
+}
+/* Градиент задаётся классами на <stop>, а не атрибутами: так он тянется из
+   темы организации (--c-brand-*) и меняется вместе с ней без пересборки. */
+.area-chart__stop-top {
+  stop-color: rgb(var(--c-brand-500));
+  stop-opacity: 0.35;
+}
+.area-chart__stop-bottom {
+  stop-color: rgb(var(--c-brand-500));
+  stop-opacity: 0;
+}
+.area-chart__ticks {
+  position: absolute;
+  inset: 0 auto 1.25rem 0;
+  width: 2.25rem;
+  height: calc(100% - 1.25rem);
+  pointer-events: none;
+}
+.area-chart__tick {
+  position: absolute;
+  right: 0.375rem;
+  transform: translateY(-50%);
+  font-size: 0.625rem;
+  color: rgb(var(--c-slate-400));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.area-chart__labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+}
+.area-chart__label {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 0.625rem;
+  color: rgb(var(--c-slate-400));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* ── Панель деталей ──────────────────────────────────────────────────────
+   Один элемент в двух ролях, переключение чисто на CSS:
+
+     ≥ 1280px — ПОСТОЯННАЯ правая колонка шириной --w-detail: виджеты
+                статистики, карточки, формы. Всегда на экране и всегда одной
+                и той же ширины, на любой странице.
+     < 1280px — выезжающий поверх контента ящик: колонка на планшете отняла
+                бы треть ширины, а на телефоне не поместилась бы вовсе.
+
+   `#detail-body` внутри — HTMX-цель примерно ста ссылок во всех модулях
+   плюс HX-Retarget в common/htmx.py. Id и роль цели не менялись ни разу.  */
+.drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: flex-end;
+  visibility: hidden;
+  pointer-events: none;
+}
+.drawer.is-open {
+  visibility: visible;
+  pointer-events: auto;
+}
+.drawer__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.5);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.drawer.is-open .drawer__backdrop {
+  opacity: 1;
+}
+.drawer__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--w-detail);
+  background: rgb(var(--c-surface));
+  border-left: 1px solid rgb(var(--c-slate-200) / 0.6);
+  box-shadow: -24px 0 60px -24px rgb(0 0 0 / 0.6);
+  transform: translateX(100%);
+  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.drawer.is-open .drawer__panel {
+  transform: translateX(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer__backdrop,
+  .drawer__panel {
+    transition: none;
+  }
+}
+/* Шапка панели: заголовок слева, крестик справа — ровно на высоте топбара,
+   чтобы линии обеих шапок совпали и колонка не выглядела приклеенной. */
+.drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  height: 4rem;
+  padding: 0 0.75rem 0 1.5rem;
+  flex: none;
+  border-bottom: 1px solid rgb(var(--c-slate-200));
+}
+.drawer__title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: rgb(var(--c-ink));
+}
+.drawer__close {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem; /* 44px — тач-таргет (§5.1) */
+  border-radius: var(--radius-control);
+  color: rgb(var(--c-slate-500));
+  transition: background-color 0.15s ease;
+}
+.drawer__close:hover {
+  background: rgb(var(--c-elevated));
+  color: rgb(var(--c-ink));
+}
+/* min-width: 0 обязателен: без него длинное содержимое (ФИО без пробелов,
+   таблица) распирает flex-элемент изнутри и колонка перестаёт быть
+   постоянной ширины. Широкое прокручивается по горизонтали внутри тела
+   панели, а не растягивает её. */
+.drawer__body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  padding: 1.5rem 1rem calc(1.5rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 640px) {
+  .drawer__body {
+    padding-inline: 1.5rem;
+  }
+}
+
+/* ── ≥1280px: ящик становится постоянной колонкой ─────────────────────────
+   Никакого второго шаблона и никакого JS-ветвления: те же узлы, другая
+   раскладка. Всё, что грузится в #detail-body, работает в обоих режимах
+   одинаково.                                                              */
+@media (min-width: 1280px) {
+  /* Жёсткая ширина в трёх свойствах сразу — это не перестраховка.
+     Одного `width` мало: колонка лежит во flex-строке, и широкое содержимое
+     (таблица нагрузки, длинное ФИО без переносов) растянуло бы её через
+     flex-basis: auto. Отсюда `flex: 0 0 var(--w-detail)` и min/max. */
+  .drawer {
+    position: static;
+    inset: auto;
+    z-index: auto;
+    visibility: visible;
+    pointer-events: auto;
+    flex: 0 0 var(--w-detail);
+    width: var(--w-detail);
+    min-width: var(--w-detail);
+    max-width: var(--w-detail);
+  }
+  .drawer__backdrop {
+    display: none;
+  }
+  .drawer__panel {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    transform: none;
+    transition: none;
+    box-shadow: none;
+  }
+  /* Свернули колонку — освобождаем ширину под контент. Вернуть можно
+     кнопкой в топбаре. */
+  .drawer.is-collapsed {
+    flex-basis: 0;
+    width: 0;
+    min-width: 0;
+    max-width: 0;
+    overflow: hidden;
+  }
+}
+
+/* Кнопка «показать панель» в топбаре видна только на десктопе и только
+   когда панель свёрнута: на планшете и телефоне панель открывается кликом
+   по строке списка, а не кнопкой в шапке. */
+.detail-toggle {
+  display: none;
+}
+@media (min-width: 1280px) {
+  body:has(.drawer.is-collapsed) .detail-toggle {
+    display: inline-flex;
+  }
+}
+
+/* Переключатель темы: в тёмной показываем солнце («включить светлую»),
+   в светлой — луну. Управляется классом на <html>, без JS при отрисовке. */
+.theme-icon-light {
+  display: none;
+}
+:root.light .theme-icon-dark {
+  display: none;
+}
+:root.light .theme-icon-light {
+  display: inline-flex;
+}
+
+/* ── Разделители и мелочи ────────────────────────────────────────────── */
+hr,
+.divider {
+  border-color: rgb(var(--c-slate-200) / 0.6);
+}
+::selection {
+  background: rgb(var(--c-brand-500) / 0.3);
+}
+
+/* Скроллбары: широкие светлые полосы на тёмном фоне выглядят как элемент
+   интерфейса и отвлекают. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--c-slate-300)) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgb(var(--c-slate-300));
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:root.light .dashboard .bg-zinc-950 { background-color: rgb(var(--c-surface)) !important; }
+:root.light .dashboard .bg-zinc-900 { background-color: rgb(var(--c-surface)) !important; }
+:root.light .dashboard .bg-zinc-800 { background-color: rgb(var(--c-elevated)) !important; }
+:root.light .dashboard .border-zinc-850,
+:root.light .dashboard .border-zinc-800 { border-color: rgb(var(--c-slate-200)) !important; }
+:root.light .dashboard .text-white,
+:root.light .dashboard .text-zinc-100,
+:root.light .dashboard .text-zinc-200 { color: rgb(var(--c-ink)) !important; }
+:root.light .dashboard .text-zinc-400 { color: rgb(var(--c-slate-600)) !important; }
+:root.light .dashboard .text-zinc-500,
+:root.light .dashboard .text-zinc-600 { color: rgb(var(--c-slate-500)) !important; }
+
+/* The schedule grid has legacy dark utility classes for its dense cells.
+   Scope the light palette to that grid so the page shell and the timetable
+   switch themes together. */
+:root.light .schedule-grid .bg-zinc-950,
+:root.light .schedule-grid .bg-zinc-900 { background-color: rgb(var(--c-surface)) !important; }
+:root.light .schedule-grid .bg-zinc-800 { background-color: rgb(var(--c-elevated)) !important; }
+:root.light .schedule-grid .border-zinc-800,
+:root.light .schedule-grid .border-zinc-700,
+:root.light .schedule-grid .border-zinc-600 { border-color: rgb(var(--c-slate-200)) !important; }
+:root.light .schedule-grid .text-zinc-100,
+:root.light .schedule-grid .text-zinc-200,
+:root.light .schedule-grid .text-zinc-300 { color: rgb(var(--c-ink)) !important; }
+:root.light .schedule-grid .text-zinc-400 { color: rgb(var(--c-slate-600)) !important; }
+:root.light .schedule-grid .text-zinc-500,
+:root.light .schedule-grid .text-zinc-600,
+:root.light .schedule-grid .text-zinc-700 { color: rgb(var(--c-slate-500)) !important; }
+
+/* Legacy utility classes still appear in older Livewire views. Keep them
+   readable when the dark theme is active instead of leaving white cards and
+   dark text mixed into the application surface. */
+:root:not(.light) .bg-white { background-color: rgb(var(--c-surface)) !important; }
+:root:not(.light) .bg-gray-50,
+:root:not(.light) .bg-gray-100 { background-color: rgb(var(--c-elevated)) !important; }
+:root:not(.light) .border-gray-100,
+:root:not(.light) .border-gray-200,
+:root:not(.light) .border-gray-300 { border-color: rgb(var(--c-slate-200)) !important; }
+:root:not(.light) .text-gray-900,
+:root:not(.light) .text-gray-800,
+:root:not(.light) .text-gray-700 { color: rgb(var(--c-ink)) !important; }
+:root:not(.light) .text-gray-600,
+:root:not(.light) .text-gray-500 { color: rgb(var(--c-slate-500)) !important; }
+:root:not(.light) input,
+:root:not(.light) select,
+:root:not(.light) textarea { color-scheme: dark; }
