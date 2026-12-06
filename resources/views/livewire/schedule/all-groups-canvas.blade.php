@@ -91,7 +91,20 @@
                 },
                 off(g, d, s) { return !g.days.includes(d) || !(g.slots[d] || []).includes(s); },
                 hue(id) { return (id * 47) % 360; },
-                groupPairs(gid) { let n = 0; for (const k in this.cells) { if (k.startsWith(gid + '|') && this.cells[k].some(x => !x.service)) n++; } return n; },
+                groupPairs(gid) {
+                    let n = 0;
+                    for (const k in this.cells) {
+                        if (k.startsWith(gid + '|') && this.cells[k].some(x => !x.service)) n++;
+                    }
+                    for (const k in this.practice) {
+                        if (!k.startsWith(gid + '|')) continue;
+                        const d = Number(k.split('|')[1]), p = this.practice[k];
+                        for (let s = p.start; s < p.start + p.pairs; s++) {
+                            if (!this.cells[this.key(gid, d, s)]) n++;
+                        }
+                    }
+                    return n;
+                },
                 dayOff(g, d) { const p = this.practiceInfo(g, d); return (p && p.label) || (this.days[d] && this.days[d].off) || null; },
                 // ключ MovePlanner «группа|Y-m-d|пара» → ключ полотна «группа|день|пара»
                 toCanvasKey(k) { const [g, date, s] = k.split('|'); return this.isoDow[date] ? g + '|' + this.isoDow[date] + '|' + s : null; },
