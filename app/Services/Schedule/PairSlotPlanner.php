@@ -13,8 +13,22 @@ namespace App\Services\Schedule;
 final class PairSlotPlanner
 {
     /**
-     * Распределяет пары по учебным дням недели: каждому дню — base пар,
-     * излишек добивается по одной паре в день по кругу, не превышая max.
+     * @param  array<int, int>  $workingDays
+     * @param  array<int, int>  $quotas
+     */
+    public static function quotaForWeekday(int $weekday, array $workingDays, array $quotas, int $fallback): int
+    {
+        $index = array_search($weekday, array_map('intval', $workingDays), true);
+
+        return $index !== false ? ($quotas[$index] ?? $fallback) : $fallback;
+    }
+
+    /**
+     * Распределяет пары по учебным дням недели.
+     *
+     * Если часов не хватает на все учебные дни, сначала формируются блоки
+     * минимум по две пары. Одиночный день остаётся только когда это
+     * математически неизбежно (например, всего одна пара на неделю).
      *
      * @return array<int, int> Квоты по дням, отсортированные по убыванию
      */
@@ -24,12 +38,56 @@ final class PairSlotPlanner
             return [];
         }
 
-        $quotas = array_fill(0, $daysCount, $base);
-        $remaining = $totalPairs - ($daysCount * $base);
+        if ($totalPairs <= 0) {
+            return array_fill(0, $daysCount, 0);
+        }
+
+        $minimumBlock = min(2, $max);
+
+        // При небольшом недельном объёме не размазываем пары по одному на
+        // каждый день: 5 пар превращаются в 3+2, а 2 пары — в 2+0.
+        if ($totalPairs < $daysCount * $minimumBlock) {
+            $quotas = array_fill(0, $daysCount, 0);
+            $fullDays = intdiv($totalPairs, $minimumBlock);
+            $remainder = $totalPairs % $minimumBlock;
+
+            for ($i = 0; $i < $fullDays; $i++) {
+                $quotas[$i] = $minimumBlock;
+            }
+
+            if ($remainder > 0) {
+                if ($fullDays > 0 && $max >= $quotas[$fullDays - 1] + $remainder) {
+                    // Остаток присоединяем к существующему блоку, чтобы не
+                    // создавать отдельный день с одной парой.
+                    $quotas[$fullDays - 1] += $remainder;
+                } elseif ($fullDays < $daysCount) {
+                    $quotas[$fullDays] = $remainder;
+                }
+            }
+
+            rsort($quotas);
+
+            return $quotas;
+        }
+
+        $quotas = array_fill(0, $daysCount, $minimumBlock);
+        $remaining = $totalPairs - ($daysCount * $minimumBlock);
+        $targetBase = max($minimumBlock, min($base, $max));
 
         $i = 0;
         $guard = 0;
         while ($remaining > 0 && $i < $daysCount && $guard < $daysCount * $max) {
+            if ($quotas[$i] < $targetBase) {
+                $quotas[$i]++;
+                $remaining--;
+            }
+            $i = ($i + 1) % $daysCount;
+            $guard++;
+        }
+
+        $i = 0;
+        $guard = 0;
+        while ($remaining > 0 && $guard < $daysCount * $max) {
             if ($quotas[$i] < $max) {
                 $quotas[$i]++;
                 $remaining--;
@@ -68,6 +126,8 @@ final class PairSlotPlanner
             $to = $maxSport;
         }
 
-        return range(max(1, $from), min(7, $to));
+        $candidate = range(max(1, $from), min(7, $to));
+
+        return array_values(array_intersect($candidate, $allowedSlots) ?: $allowedSlots);
     }
 }

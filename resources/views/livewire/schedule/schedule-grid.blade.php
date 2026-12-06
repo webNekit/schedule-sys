@@ -643,10 +643,8 @@
                                         // Показываем «каникулы» только когда группа в этот день реально не занята.
                                         $showVacation = $vacationInfo && !$practiceInfo && !$dayHasLessons;
 
-                                        // On practice days: only show manually-added lessons (not auto-generated)
-                                        $cellLessons = $practiceInfo
-                                            ? array_filter($allCellLessons, fn($l) => !($l['is_auto_generated'] ?? false))
-                                            : $allCellLessons;
+                                        // Автоматически сгенерированные пары практики тоже должны быть видны.
+                                        $cellLessons = $allCellLessons;
                                         // Ин. язык в двух подгруппах — одна карточка «преподаватель / преподаватель».
                                         if ($viewMode === 'group' || $viewMode === 'department') {
                                             $cellLessons = \App\Services\Schedule\ParallelLessonMerger::merge($cellLessons);
@@ -655,6 +653,14 @@
                                         $pSym = $practiceInfo ? mb_strtolower(trim($practiceInfo['symbol'])) : '';
                                         $pLabel = $practiceLabels[$pSym] ?? ($practiceInfo ? 'Практика (' . mb_strtoupper($pSym) . ')' : null);
                                         $pColorClass = $practiceInfo ? ($practiceColors[$pLabel] ?? 'bg-zinc-800/60 text-zinc-400 border-zinc-700/50') : '';
+                                        $practicePairs = 0;
+                                        $practiceStartSlot = $entity instanceof \App\Models\Group && $entity->shift === 2 ? 3 : 1;
+                                        if ($practiceInfo && $entity instanceof \App\Models\Group) {
+                                            $practicePairs = app(\App\Services\Schedule\PracticeDayPlanner::class)
+                                                ->pairsForDay($entity->current_course, $practiceInfo['type'], \Carbon\Carbon::parse($date));
+                                        }
+                                        $practiceSlot = $practiceInfo && $lessonNum >= $practiceStartSlot
+                                            && $lessonNum < $practiceStartSlot + $practicePairs;
                                     @endphp
 
                                     @php $cellKey = $entityId.'|'.$date.'|'.$lessonNum; @endphp
@@ -794,8 +800,12 @@
 
                                         {{-- Empty cell: show add button or practice placeholder --}}
                                         @if(empty($cellLessons))
-                                            @if($practiceInfo)
-                                                {{-- Practice day - muted placeholder --}}
+                                            @if($practiceInfo && $practiceSlot)
+                                                <div class="py-2 px-2 rounded-md border {{ $pColorClass }} text-center">
+                                                    <span class="text-[10px] font-semibold">{{ $pLabel }}</span>
+                                                    <span class="block text-[9px] opacity-70">требуется уточнение</span>
+                                                </div>
+                                            @elseif($practiceInfo)
                                                 <div class="py-2 text-center">
                                                     <span class="text-[10px] text-zinc-700">—</span>
                                                 </div>

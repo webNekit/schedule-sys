@@ -15,6 +15,7 @@ use App\Models\ScheduleVersion;
 use App\Models\Vacation;
 use App\Services\Schedule\LessonExplainer;
 use App\Services\Schedule\MovePlanner;
+use App\Services\Schedule\PracticeDayPlanner;
 use App\Services\Schedule\ScheduleMutationService;
 use App\Services\Schedule\WeekTemplateService;
 use Carbon\Carbon;
@@ -272,13 +273,28 @@ class AllGroupsSchedule extends Component
 
         $days = [];
         $practice = [];
+        $practicePlanner = app(PracticeDayPlanner::class);
+        $practiceGroups = Group::whereIn('id', array_map('intval', array_keys($this->practiceData)))->get()->keyBy('id');
+        $practiceLabels = [
+            'гп' => 'Подготовка к ГИА', 'дп' => 'Сдача ГИА', 'у' => 'Учебная практика',
+            'пд' => 'Преддипломная практика', 'п' => 'Производственная практика',
+            'пп' => 'Производственная практика', 'э' => 'Экзаменационная сессия',
+        ];
         for ($d = 1; $d <= 6; $d++) {
             $date = $monday->copy()->addDays($d - 1)->toDateString();
             $days[$d] = ['date' => Carbon::parse($date)->format('d.m'), 'iso' => $date, 'off' => $this->vacationData[$date]['label'] ?? null];
         }
         foreach ($this->practiceData as $groupId => $list) {
             foreach ($list as $p) {
-                $practice[$groupId.'|'.Carbon::parse($p['date'])->dayOfWeekIso] = trim(($p['symbol'] ?? '').' практика');
+                $group = $practiceGroups->get((int) $groupId);
+                $symbol = mb_strtolower(trim((string) ($p['symbol'] ?? '')));
+                $date = Carbon::parse($p['date']);
+                $practice[$groupId.'|'.$date->dayOfWeekIso] = [
+                    'label' => $practiceLabels[$symbol] ?? trim(($p['symbol'] ?? '').' практика'),
+                    'type' => $p['type'],
+                    'pairs' => $group ? $practicePlanner->pairsForDay($group->current_course, $p['type'], $date) : 0,
+                    'start' => $group?->shift === 2 ? 3 : 1,
+                ];
             }
         }
 

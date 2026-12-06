@@ -76,11 +76,23 @@
                 dayName(d) { return AGC_DAYS[d]; },
                 tabName(t) { return AGC_TABS[t]; },
                 key(g, d, s) { return g + '|' + d + '|' + s; },
-                cell(g, d, s) { return this.cells[this.key(g, d, s)] || null; },
+                practiceInfo(g, d) {
+                    const p = this.practice[g.id + '|' + d];
+                    return typeof p === 'string' ? { label: p, pairs: 0, start: 1 } : p;
+                },
+                cell(g, d, s) {
+                    const actual = this.cells[this.key(g, d, s)];
+                    if (actual) return actual;
+                    const p = this.practiceInfo(g, d);
+                    if (p && !this.off(g, d, s) && s >= p.start && s < p.start + p.pairs) {
+                        return [{ id: 0, d: p.label, dn: p.label, did: 0, t: 'требуется уточнение', r: '', lt: 'Практика', service: true }];
+                    }
+                    return null;
+                },
                 off(g, d, s) { return !g.days.includes(d) || !(g.slots[d] || []).includes(s); },
                 hue(id) { return (id * 47) % 360; },
-                groupPairs(gid) { let n = 0; for (const k in this.cells) { if (k.startsWith(gid + '|')) n++; } return n; },
-                dayOff(g, d) { return this.practice[g.id + '|' + d] || (this.days[d] && this.days[d].off) || null; },
+                groupPairs(gid) { let n = 0; for (const k in this.cells) { if (k.startsWith(gid + '|') && this.cells[k].some(x => !x.service)) n++; } return n; },
+                dayOff(g, d) { const p = this.practiceInfo(g, d); return (p && p.label) || (this.days[d] && this.days[d].off) || null; },
                 // ключ MovePlanner «группа|Y-m-d|пара» → ключ полотна «группа|день|пара»
                 toCanvasKey(k) { const [g, date, s] = k.split('|'); return this.isoDow[date] ? g + '|' + this.isoDow[date] + '|' + s : null; },
                 cellHit(c) {
@@ -108,19 +120,21 @@
                     const k = this.key(g.id, d, s), c = this.cells[k], cls = [];
                     if (this.off(g, d, s)) cls.push('off');
                     if (!c && this.dayOff(g, d)) cls.push('dayoff');
-                    if (c) cls.push('filled');
+                    if (c && c.some(x => !x.service)) cls.push('filled');
+                    if (c && c.every(x => x.service)) cls.push('practice-placeholder');
                     if (this.drag && this.drag.gid === g.id && this.heat[k]) cls.push('h-' + this.heat[k].status);
                     if (this.drag && this.drag.key === k) cls.push('dragging');
                     if (this.drag && this.drag.gid !== g.id) cls.push('dim');
                     if (this.probCells[k]) cls.push('i-' + this.probCells[k].status);
                     if (this.panel && this.panel.key === k) cls.push('sel');
                     if (this.lqNorm !== '' && c) cls.push(this.cellHit(c) ? 'hit' : 'nohit');
-                    if (this.canEdit) cls.push('editable');
+                    if (this.canEdit && !(c && c.every(x => x.service))) cls.push('editable');
                     return cls.join(' ');
                 },
                 cellStyle(g, d, s) {
                     const c = this.cell(g.id, d, s);
                     if (!c) return '';
+                    if (c.every(x => x.service)) return 'background:repeating-linear-gradient(135deg,rgba(99,102,241,.10) 0 6px,rgba(99,102,241,.18) 6px 12px);border-left:3px dashed #818cf8';
                     const h = this.hue(c[0].did);
                     return c[0].dist
                         ? `background:repeating-linear-gradient(135deg,hsla(${h},70%,50%,.10) 0 6px,hsla(${h},70%,50%,.18) 6px 12px);border-left:3px dashed hsl(${h},60%,48%)`
@@ -150,10 +164,12 @@
                     const title = g.name + ' · ' + this.dayName(d) + ' ' + (this.days[d]?.date || '') + ', ' + s + ' пара' + (this.bell(g, s) ? ' (' + this.bell(g, s) + ')' : '');
                     let lines = [];
                     if (c) {
-                        lines = c.flatMap(x => [
-                            { level: '', text: x.dn || x.d },
-                            { level: 'muted', text: [x.t, x.r ? (x.dist ? 'дистанционно' : 'каб. ' + x.r) : '', x.sg, x.lt].filter(Boolean).join(' · ') },
-                        ]);
+                        lines = c.every(x => x.service)
+                            ? [{ level: 'warn', text: 'Практика: требуется уточнить преподавателя или кабинет' }]
+                            : c.flatMap(x => [
+                                { level: '', text: x.dn || x.d },
+                                { level: 'muted', text: [x.t, x.r ? (x.dist ? 'дистанционно' : 'каб. ' + x.r) : '', x.sg, x.lt].filter(Boolean).join(' · ') },
+                            ]);
                     } else if (this.dayOff(g, d)) {
                         lines = [{ level: 'warn', text: this.dayOff(g, d) }];
                     } else if (this.off(g, d, s)) {
@@ -163,7 +179,7 @@
                     }
                     const pr = this.probCells[k];
                     if (pr) lines = lines.concat(pr.messages.map(m => ({ level: m.level, text: '• ' + m.text })));
-                    if (c && this.canEdit) lines.push({ level: 'muted', text: 'Клик — варианты · перетащите мышью — перенос' });
+                    if (c && this.canEdit && !c.every(x => x.service)) lines.push({ level: 'muted', text: 'Клик — варианты · перетащите мышью — перенос' });
                     this.tip = { show: true, x: e.clientX, y: e.clientY, title, lines, status: pr ? pr.status : '' };
                 },
                 moveTip(e) {
@@ -188,7 +204,7 @@
                 down(e, g, d, s) {
                     if (e.button !== 0 || !this.canEdit || this.busy) return;
                     const c = this.cell(g.id, d, s);
-                    if (c) {
+                    if (c && !c.every(x => x.service)) {
                         const r = e.currentTarget.getBoundingClientRect();
                         this.press = { x: e.clientX, y: e.clientY, id: c[0].id, gid: g.id, key: this.key(g.id, d, s),
                             card: { d: c[0].d + (c.length > 1 ? ' ×' + c.length : ''), t: this.cellSub(c), style: this.cellStyle(g, d, s), w: r.width, h: r.height, dx: e.clientX - r.left, dy: e.clientY - r.top } };
@@ -197,6 +213,8 @@
                 up(e, g, d, s) {
                     if (!this.canEdit) return;
                     const k = this.key(g.id, d, s);
+                    const current = this.cell(g.id, d, s);
+                    if (current && current.every(x => x.service)) { this.press = null; return; }
                     if (this.drag) {
                         const drag = this.drag; this.drag = null; this.press = null; this.tip.show = false;
                         if (drag.gid !== g.id || k === drag.key) { this.heat = {}; return; }
