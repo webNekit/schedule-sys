@@ -23,14 +23,20 @@ class PublicView extends Component
 
     public string $weekStart = '';
 
-    public array $scheduleData = [];
+    /*
+     * Данные расписания считаются на сервере при каждой отрисовке и не входят
+     * в состояние Livewire (иначе мегабайты пар гоняются через браузер при каждом клике).
+     */
+    protected array $scheduleData = [];
+
+    protected bool $dataLoaded = false;
 
     /**
      * Каникулы/праздники текущей недели, keyed by date (Y-m-d).
      *
      * @var array<string, array{label: string, type: string}>
      */
-    public array $vacationData = [];
+    protected array $vacationData = [];
 
     public ?int $versionId = null;
 
@@ -66,14 +72,15 @@ class PublicView extends Component
 
     public function loadWeek(): void
     {
+        $this->dataLoaded = true;
         $weekStart = Carbon::parse($this->weekStart);
         $weekEnd = $weekStart->copy()->endOfWeek(Carbon::SUNDAY);
 
         $this->loadVacations($weekStart, $weekEnd);
 
         $lessons = ScheduleLesson::with(['group', 'discipline', 'teacher', 'room.building', 'lessonType'])
-            ->where('date', '>=', $weekStart->format('Y-m-d'))
-            ->where('date', '<=', $weekEnd->format('Y-m-d'))
+            ->whereDate('date', '>=', $weekStart->format('Y-m-d'))
+            ->whereDate('date', '<=', $weekEnd->format('Y-m-d'))
             ->when($this->versionId, fn ($q) => $q->where('version_id', $this->versionId))
             ->when(
                 $this->viewMode === 'group' && $this->viewId > 0,
@@ -137,11 +144,16 @@ class PublicView extends Component
 
     public function render()
     {
+        if (! $this->dataLoaded) {
+            $this->loadWeek();
+        }
+
         $gk = $this->viewMode === 'group' ? 'group_id' : ($this->viewMode === 'teacher' ? 'teacher_id' : 'room_id');
         $grouped = collect($this->scheduleData)->groupBy($gk);
 
         return view('livewire.schedule.public-view', [
             'grouped' => $grouped,
+            'vacationData' => $this->vacationData,
             'groups' => Group::active()->orderBy('name')->get(),
             'teachers' => Teacher::active()->orderBy('last_name')->get(),
             'rooms' => Room::with('building')->active()->orderBy('number')->get(),

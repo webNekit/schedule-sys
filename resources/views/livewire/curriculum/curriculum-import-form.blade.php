@@ -32,17 +32,12 @@
                 @error('xmlFile') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="space-y-4">
                 <div>
-                    <label class="block text-sm font-medium mb-1">Специальность <span class="text-red-500">*</span></label>
-                    <select wire:model="specialtyId"
-                        class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
-                        <option value="">Выберите специальность</option>
-                        @foreach ($specialties as $specialty)
-                            <option value="{{ $specialty->id }}">{{ $specialty->name }}</option>
-                        @endforeach
-                    </select>
-                    <p class="text-xs text-gray-400 mt-1">Выберите из списка</p>
+                    @php
+                        $specOptions = $specialties->map(fn($s) => ['id' => (string)$s->id, 'label' => $s->name.' ('.$s->code.')', 'search' => $s->name.' '.$s->code.' '.($s->short_name ?? '')])->toArray();
+                    @endphp
+                    <x-searchable-select label="Специальность" model="specialtyId" :options="$specOptions" none-label="Выберите специальность" placeholder="Поиск по коду, названию или сокр..." required />
                     @error('specialtyId') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
                 </div>
 
@@ -57,6 +52,22 @@
                     </select>
                     <p class="text-xs text-gray-400 mt-1">Выберите из списка</p>
                     @error('academicYearId') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                </div>
+
+                <div>
+                    @php
+                        $groupOptions = $groups->map(fn($g) => ['id' => (string)$g->id, 'label' => $g->name.' — '.($g->specialty?->short_name ?? '').' '.$g->current_course.' курс'])->toArray();
+                    @endphp
+                    <x-searchable-select label="Группа (для привязки к конкретной группе, напр. СП-1-23)" model="groupId" :options="$groupOptions" none-label="Для всей специальности (по умолчанию)" placeholder="Поиск группы..." hint="Если выбрать группу, план привяжется к ней и её курсу" />
+                    @error('groupId') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium mb-1">Курс (1-6, опционально — переопределяет курс группы)</label>
+                    <input type="number" wire:model="courseNumber" min="1" max="6" placeholder="Напр. 4 для СП-1-23"
+                        class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
+                    <p class="text-xs text-gray-400 mt-1">Если не указан, берётся курс выбранной группы</p>
+                    @error('courseNumber') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
                 </div>
             </div>
 
@@ -82,9 +93,8 @@
                         Импортировать план
                     </span>
 
-                    {{-- Текст во время работы метода import() --}}
                     <span wire:loading wire:target="import">
-                        Чтение и сохранение...
+                        Импорт...
                     </span>
                 </button>
             </div>

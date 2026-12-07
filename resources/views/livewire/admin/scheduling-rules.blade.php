@@ -1,7 +1,7 @@
 <div class="space-y-6">
     <div>
         <h2 class="text-2xl font-bold">Правила генерации расписания</h2>
-        <p class="text-sm text-gray-500">Параметры и ограничения генератора. Можно задать глобально, по курсу или для конкретной группы — более специфичный уровень побеждает.</p>
+        <p class="text-sm text-gray-500">Параметры и ограничения генератора. Можно задать глобально, по отделению, по курсу или для конкретной группы — более специфичный уровень побеждает (группа → курс → отделение → глобально).</p>
     </div>
 
     @if (session('message'))
@@ -87,6 +87,7 @@
                 <label class="block text-sm font-medium mb-1">Уровень</label>
                 <select wire:model.live="scope" class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
                     <option value="global">Глобально (весь колледж)</option>
+                    <option value="department">По отделению</option>
                     <option value="course">По курсу</option>
                     <option value="group">По группе</option>
                 </select>
@@ -98,6 +99,15 @@
                     <select wire:model.live="scopeId" class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
                         @foreach ([1, 2, 3, 4] as $c)
                             <option value="{{ $c }}">{{ $c }} курс</option>
+                        @endforeach
+                    </select>
+                </div>
+            @elseif ($scope === 'department')
+                <div>
+                    <label class="block text-sm font-medium mb-1">Отделение</label>
+                    <select wire:model.live="scopeId" class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
+                        @foreach ($departments as $d)
+                            <option value="{{ $d->id }}">{{ $d->name }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -115,6 +125,43 @@
             @if ($scope !== 'global')
                 <p class="text-xs text-gray-400 max-w-sm">Здесь задаются только переопределения. Незаданные правила наследуются с глобального уровня.</p>
             @endif
+            <div style="flex:1 1 220px">
+                <label class="block text-sm font-medium mb-1">Поиск правила</label>
+                <input type="search" wire:model.live.debounce.300ms="search" placeholder="например: физкультура, окна, корпус" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm">
+            </div>
+            <span class="text-xs text-gray-500">Отличаются от умолчания на этом уровне: <b>{{ $changedCount }}</b></span>
+        </div>
+    </div>
+
+    {{-- Профили правил --}}
+    <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6" x-data="{ open: false }">
+        <button type="button" @click="open = !open" class="w-full text-left" style="display:flex; justify-content:space-between; align-items:center">
+            <span><span class="font-semibold text-lg">Профили правил</span> <span class="text-sm text-gray-500">— {{ $profiles->count() }}</span><br>
+                <span class="text-sm text-gray-500">Сохраните текущие правила под названием («Обычная неделя», «Сессия», «Мало аудиторий») и выбирайте профиль в окне генерации.</span></span>
+            <span class="text-gray-400" x-text="open ? '▲' : '▼'"></span>
+        </button>
+        <div x-show="open" x-cloak class="mt-4 space-y-3">
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end">
+                <label class="text-sm" style="flex:1 1 200px">Название
+                    <input type="text" wire:model="profileName" class="block w-full mt-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm" placeholder="Сессия">
+                </label>
+                <label class="text-sm" style="flex:2 1 260px">Описание
+                    <input type="text" wire:model="profileDescription" class="block w-full mt-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm" placeholder="Для чего этот профиль">
+                </label>
+                <button type="button" wire:click="saveProfile" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm">Сохранить текущие правила как профиль</button>
+            </div>
+            @error('profileName') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
+            <p class="text-xs text-gray-400">Профиль с тем же названием перезаписывается. Профиль — снимок всех уровней (глобально, отделения, курсы, группы).</p>
+            @foreach ($profiles as $profile)
+                <div wire:key="rp-{{ $profile->id }}" class="border border-gray-100 dark:border-gray-700 rounded-lg p-3" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center">
+                    <div style="flex:1 1 240px; min-width:0">
+                        <div class="font-medium text-sm">{{ $profile->name }}</div>
+                        <div class="text-xs text-gray-500">{{ $profile->description ?: 'без описания' }} · правил: {{ count($profile->rules ?? []) }} · {{ $profile->updated_at?->format('d.m.Y H:i') }}</div>
+                    </div>
+                    <button type="button" wire:click="applyProfile({{ $profile->id }})" wire:confirm="Сделать правила профиля «{{ $profile->name }}» основными? Текущие правила будут заменены (откат — в «Журнале настроек»)." class="px-3 py-1.5 text-sm rounded-lg border border-gray-300 dark:border-gray-600 hover:border-emerald-500">Сделать основными</button>
+                    <button type="button" wire:click="deleteProfile({{ $profile->id }})" wire:confirm="Удалить профиль «{{ $profile->name }}»?" class="text-sm text-gray-400 hover:text-red-600">Удалить</button>
+                </div>
+            @endforeach
         </div>
     </div>
 
@@ -129,7 +176,7 @@
     {{-- Constraints --}}
     <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
         <h3 class="font-semibold text-lg mb-1">Ограничения</h3>
-        <p class="text-sm text-gray-500 mb-4">Запреты и требования, которые проверяются после генерации.</p>
+        <p class="text-sm text-gray-500 mb-4">Запреты и требования. С пометкой <b>«только проверка»</b> — генератор и так всегда старается их соблюдать, а галочка «Включено» и «Ошибка/Предупреждение» влияют только на проверку и подсветку. Остальные учитываются при расстановке.</p>
         <div class="space-y-3">
             @foreach ($constraintKeys as $key)
                 @php $row = $rows[$key]; @endphp
@@ -138,6 +185,12 @@
                         <span class="text-sm font-medium">{{ $labels[$key] ?? $key }}</span>
                         @if ($scope !== 'global' && $row['overridden'])
                             <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">переопределено</span>
+                        @endif
+                        @if (in_array($key, $checkOnly, true))
+                            <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300" title="Генератор всегда старается так ставить; галочка «Включено» и строгость влияют только на проверку и подсветку ошибок">только проверка</span>
+                        @endif
+                        @if ($row['changed'])
+                            <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300" title="Значение отличается от заводского">≠ умолчания</span>
                         @endif
                         @if (! empty($descriptions[$key]))
                             <p class="text-xs text-gray-500 mt-0.5">{{ $descriptions[$key] }}</p>
@@ -156,10 +209,7 @@
 
                     {{-- Числовые параметры ограничения (мин. пары / макс. часы) --}}
                     @foreach ($row['params'] as $pName => $pValue)
-                        <div class="flex items-center gap-1.5">
-                            <span class="text-xs text-gray-500">{{ $paramLabels[$pName] ?? $pName }}</span>
-                            <input type="number" wire:model="rows.{{ $key }}.params.{{ $pName }}" class="w-20 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm">
-                        </div>
+                        @include('livewire.admin.partials.rule-param')
                     @endforeach
 
                     <button wire:click="saveRule('{{ $key }}')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm transition">Сохранить</button>
@@ -183,6 +233,12 @@
                         <span class="text-sm font-medium">{{ $labels[$key] ?? $key }}</span>
                         @if ($scope !== 'global' && $row['overridden'])
                             <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">переопределено</span>
+                        @endif
+                        @if (in_array($key, $checkOnly, true))
+                            <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300" title="Генератор всегда старается так ставить; галочка «Включено» и строгость влияют только на проверку и подсветку ошибок">только проверка</span>
+                        @endif
+                        @if ($row['changed'])
+                            <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300" title="Значение отличается от заводского">≠ умолчания</span>
                         @endif
                         @if (! empty($descriptions[$key]))
                             <p class="text-xs text-gray-500 mt-0.5">{{ $descriptions[$key] }}</p>
@@ -213,25 +269,9 @@
                             </div>
                         </div>
                     @else
-                        <div class="flex flex-wrap items-center gap-3">
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px">
                             @foreach ($row['params'] as $pName => $pValue)
-                                @php $meta = $paramMeta($key, $pName); @endphp
-                                <div class="flex items-center gap-1.5">
-                                    <span class="text-xs text-gray-500">{{ $paramLabels[$pName] ?? $pName }}</span>
-                                    @if ($key === 'building_rotation' && $pName === 'strategy')
-                                        <select wire:model="rows.{{ $key }}.params.{{ $pName }}" class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm">
-                                            <option value="by_weekday">Чередовать по дням недели</option>
-                                            <option value="primary_only">Только основной корпус</option>
-                                        </select>
-                                    @elseif ($meta['isBool'])
-                                        <input type="checkbox" wire:model="rows.{{ $key }}.params.{{ $pName }}" class="rounded border-gray-300 text-emerald-600">
-                                    @elseif ($meta['isInt'])
-                                        <input type="number" wire:model="rows.{{ $key }}.params.{{ $pName }}" class="w-24 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm">
-                                    @else
-                                        <input type="text" wire:model="rows.{{ $key }}.params.{{ $pName }}" class="w-44 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm"
-                                            @if ($meta['isArray']) placeholder="через запятую" @endif>
-                                    @endif
-                                </div>
+                                @include('livewire.admin.partials.rule-param')
                             @endforeach
                         </div>
                     @endif
@@ -244,4 +284,5 @@
             @endforeach
         </div>
     </div>
+
 </div>

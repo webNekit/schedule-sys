@@ -146,13 +146,13 @@
 
     {{-- Модальное окно импорта --}}
     @if ($showImportModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" wire:click.self="closeImportModal">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-                <div class="p-5 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
-                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Импорт групп</h3>
-                    <button wire:click="closeImportModal" class="text-gray-400 hover:text-gray-600">✕</button>
-                </div>
-                <div class="p-6 space-y-6">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Импорт групп</h3>
+            <button wire:click="closeImportModal" class="drawer__close">✕</button>
+        </div>
+<div class="space-y-6">
                     <div class="text-sm text-gray-600 dark:text-gray-400 space-y-2">
                         <p>Для корректного импорта групп, пожалуйста, используйте наш стандартный шаблон.</p>
                         <p>Заполните все необходимые поля: название, специальность, курс и отделение. Система автоматически создаст новые группы или обновит существующие по их названию.</p>
@@ -188,19 +188,19 @@
                         </button>
                     </div>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 
     @if($showCreateModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
-            wire:click.self="$set('showCreateModal', false)">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-                <div class="p-6 border-b border-gray-200 dark:border-gray-700">
-                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Новая группа</h3>
-                </div>
-                <form wire:submit="saveGroup" class="p-6 space-y-4">
-                    <div class="grid grid-cols-2 gap-4">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Новая группа</h3>
+            <button wire:click="$set('showCreateModal', false)" class="drawer__close">✕</button>
+        </div>
+<form wire:submit="saveGroup" class="space-y-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Название <span class="text-red-500">*</span></label>
                             <input type="text" wire:model="newName"
@@ -226,7 +226,7 @@
                             hint="Отображается: КОД — Название"
                         />
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Отделение</label>
                             <select wire:model="newDepartmentId"
@@ -250,7 +250,7 @@
                             <p class="text-xs text-gray-400 mt-1">Выберите из списка</p>
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Курс <span class="text-red-500">*</span></label>
                             <input type="number" wire:model="newCourse" min="1" max="6"
@@ -264,7 +264,7 @@
                             <p class="text-xs text-gray-400 mt-1">Введите число</p>
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Год поступления</label>
                             <input type="number" wire:model="newEnrollmentYear" min="2000" max="2100"
@@ -289,7 +289,7 @@
                             class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm transition">Создать</button>
                     </div>
                 </form>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 </div>

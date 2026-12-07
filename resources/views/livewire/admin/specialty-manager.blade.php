@@ -30,13 +30,13 @@
 
     {{-- Модальное окно импорта --}}
     @if ($showImportModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" wire:click.self="closeImportModal">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-                <div class="p-5 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
-                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Импорт специальностей</h3>
-                    <button wire:click="closeImportModal" class="text-gray-400 hover:text-gray-600">✕</button>
-                </div>
-                <div class="p-6 space-y-6">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Импорт специальностей</h3>
+            <button wire:click="closeImportModal" class="drawer__close">✕</button>
+        </div>
+<div class="space-y-6">
                     <div class="text-sm text-gray-600 dark:text-gray-400 space-y-2">
                         <p>Для корректного импорта специальностей, пожалуйста, используйте наш стандартный шаблон.</p>
                         <p>Укажите код, название, сокращение и отделение. Система обновит данные, если код специальности уже существует.</p>
@@ -72,9 +72,9 @@
                         </button>
                     </div>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 
     <div
         class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
@@ -98,12 +98,11 @@
                     <tr class="bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700">
                         <th class="px-4 py-3 text-left font-medium text-gray-500">Код</th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500">Название</th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500">Краткое название</th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500">Кафедра</th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500">Срок 9 кл</th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500">Срок 11 кл</th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500">Форма</th>
-                        <th class="px-4 py-3 text-left font-medium text-gray-500">Бюджет</th>
-                        <th class="px-4 py-3 text-left font-medium text-gray-500">Внебюджет</th>
                         <th class="px-4 py-3 text-center font-medium text-gray-500">Действия</th>
                     </tr>
                 </thead>
@@ -112,12 +111,11 @@
                         <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30">
                             <td class="px-4 py-3 font-mono text-sm">{{ $spec->code }}</td>
                             <td class="px-4 py-3 font-medium">{{ $spec->name }}</td>
+                            <td class="px-4 py-3">@if($spec->short_name)<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600">{{ $spec->short_name }}</span>@else <span class="text-gray-400">—</span> @endif</td>
                             <td class="px-4 py-3 text-gray-500">{{ $spec->department?->short_name ?? '—' }}</td>
-                            <td class="px-4 py-3">{{ $spec->study_years_9 ?? $spec->study_years }} г.</td>
-                            <td class="px-4 py-3">{{ $spec->study_years_11 ?? '—' }} г.</td>
+                            <td class="px-4 py-3">{{ \App\Models\Specialty::formatDuration($spec->study_years_9 ?? (string)$spec->study_years) }}</td>
+                            <td class="px-4 py-3">{{ \App\Models\Specialty::formatDuration($spec->study_years_11) }}</td>
                             <td class="px-4 py-3">{{ $spec->form_of_study ?? '—' }}</td>
-                            <td class="px-4 py-3">{{ $spec->budget_places ?? '—' }}</td>
-                            <td class="px-4 py-3">{{ $spec->contract_places ?? '—' }}</td>
                             <td class="px-4 py-3 text-center">
                                 <div class="flex justify-center gap-2">
                                     <button wire:click="edit({{ $spec->id }})"
@@ -129,7 +127,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="px-4 py-8 text-center text-gray-400">Нет специальностей</td>
+                            <td colspan="8" class="px-4 py-8 text-center text-gray-400">Нет специальностей</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -141,18 +139,28 @@
     </div>
 
     @if ($showForm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" wire:click.self="cancel">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-                <div class="p-6 border-b border-gray-200 dark:border-gray-700">
-                    <h3 class="text-lg font-semibold">{{ $editingId ? 'Редактировать' : 'Создать' }} специальность</h3>
-                </div>
-                <form wire:submit="save" class="p-6 space-y-4">
-                    <div class="grid grid-cols-2 gap-4">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">{{ $editingId ? 'Редактировать' : 'Создать' }} специальность</h3>
+            <button wire:click="cancel" class="drawer__close">✕</button>
+        </div>
+<form wire:submit="save" class="space-y-4">
+                    <div class="space-y-3">
                         <div>
-                            <label class="block text-sm font-medium mb-1">Код</label>
-                            <input type="text" wire:model="code"
-                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2"
-                                placeholder="09.02.07">
+                            <label class="block text-sm font-medium mb-1">Код <span class="text-gray-400 font-normal">00.00.00</span></label>
+                            <input type="text" wire:model="code" maxlength="8" inputmode="numeric" placeholder="09.02.07"
+                                x-data
+                                x-on:input="
+                                    let v = $el.value.replace(/\D/g,'').slice(0,6);
+                                    let p = [];
+                                    if(v.length>0) p.push(v.slice(0,2));
+                                    if(v.length>2) p.push(v.slice(2,4));
+                                    if(v.length>4) p.push(v.slice(4,6));
+                                    let nv = p.join('.');
+                                    if(nv !== $el.value){ $el.value = nv; $wire.set('code', nv); }
+                                "
+                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 font-mono tracking-widest">
                             @error('code') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                         </div>
                         <div>
@@ -178,7 +186,7 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Срок обучения для 9 кл (годы,месяцы)</label>
                             <input type="text" wire:model="studyYears9" inputmode="decimal" placeholder="2,9"
@@ -192,7 +200,7 @@
                             @error('studyYears11') <span class="text-xs text-red-500">{{ $message }}</span> @enderror
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Форма обучения</label>
                             <select wire:model="formOfStudy"
@@ -210,7 +218,7 @@
                                 placeholder="Техник-программист">
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Бюджетные места</label>
                             <input type="number" wire:model="budgetPlaces" min="0"
@@ -234,7 +242,7 @@
                             class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm">Сохранить</button>
                     </div>
                 </form>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 </div>

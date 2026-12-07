@@ -124,7 +124,7 @@ class SpecialtyManager extends Component
     public function save(): void
     {
         $this->validate([
-            'code' => 'required|string|max:50',
+            'code' => ['required', 'string', 'regex:/^\d{2}\.\d{2}\.\d{2}$/'],
             'name' => 'required|string|max:255',
             'shortName' => 'nullable|string|max:100',
             'departmentId' => 'nullable|integer|exists:departments,id',
@@ -137,6 +137,7 @@ class SpecialtyManager extends Component
             'contractPlaces' => 'nullable|integer|min:0',
             'isActive' => 'boolean',
         ], [
+            'code.regex' => 'Код должен быть в формате 00.00.00, например 09.02.07.',
             'studyYears9.regex' => 'Укажите срок в формате «годы» или «годы,месяцы», например 2 или 2,9.',
             'studyYears11.regex' => 'Укажите срок в формате «годы» или «годы,месяцы», например 3 или 3,10.',
         ]);
@@ -151,7 +152,7 @@ class SpecialtyManager extends Component
             'qualification' => $this->qualification ?: null,
             'department_id' => $this->departmentId,
             'education_level_id' => $this->educationLevelId,
-            'study_years' => $years9 !== null ? (int) $years9 : 4,
+            'study_years' => $years9 !== null ? (int) $years9 : 0,
             'study_years_9' => $years9,
             'study_years_11' => $years11,
             'base_education' => $this->baseEducation ?: null,

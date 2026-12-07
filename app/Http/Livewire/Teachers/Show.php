@@ -81,6 +81,7 @@ class Show extends Component
             'position',
             'buildings.building',
             'rooms.room.building',
+            'rooms.room.roomType',
         ]);
     }
 
@@ -217,7 +218,7 @@ class Show extends Component
             ->whereIn('room_id', Room::where('building_id', $buildingId)->pluck('id'))
             ->delete();
 
-        $this->teacher->load(['buildings.building', 'rooms.room']);
+        $this->teacher->load(['buildings.building', 'rooms.room.building', 'rooms.room.roomType']);
     }
 
     public function selectRoom(int $roomId): void
@@ -248,7 +249,7 @@ class Show extends Component
 
         $this->selectedRoomId = null;
         $this->roomPriority = 1;
-        $this->teacher->load(['buildings.building', 'rooms.room']);
+        $this->teacher->load(['buildings.building', 'rooms.room.building', 'rooms.room.roomType']);
     }
 
     public function removeRoom(int $roomId): void
@@ -257,7 +258,7 @@ class Show extends Component
             ->where('room_id', $roomId)
             ->delete();
 
-        $this->teacher->load(['buildings.building', 'rooms.room']);
+        $this->teacher->load(['buildings.building', 'rooms.room.building', 'rooms.room.roomType']);
     }
 
     public function toggleWorkingDay(int $day, bool $checked): void
@@ -313,6 +314,15 @@ class Show extends Component
     #[Layout('components.layouts.app')]
     public function render()
     {
+        // После запроса Livewire модель восстанавливается без вложенных связей — догружаем.
+        $this->teacher->loadMissing([
+            'department.faculty',
+            'position',
+            'buildings.building',
+            'rooms.room.building',
+            'rooms.room.roomType',
+        ]);
+
         $currentAcademicYear = AcademicYear::where('is_current', true)->first();
 
         // 1. Получаем ПЛАНОВУЮ нагрузку
@@ -337,8 +347,6 @@ class Show extends Component
 
         // Сначала добавляем все плановые
         foreach ($plannedWorkloads as $pw) {
-            $key = ($pw->group_id ?? '').'-'.$pw->discipline_id;
-
             if (! $pw->group && $pw->discipline?->curriculumPlan) {
                 $assignment = GroupCurriculumAssignment::where('curriculum_plan_id', $pw->discipline->curriculumPlan->id)
                     ->with('group')
@@ -348,6 +356,7 @@ class Show extends Component
                 $pw->resolvedGroup = $pw->group;
             }
 
+            $key = ($pw->resolvedGroup?->id ?? '').'-'.$pw->discipline_id;
             $workloads->put($key, $pw);
         }
 
@@ -370,7 +379,7 @@ class Show extends Component
                     $firstH = $hGroup->first();
                     $tds = new TeacherDisciplineSemester([
                         'curriculum_semester_id' => $firstH->semester_id,
-                        'planned_hours' => $firstH->semester?->hours_total ?? 0, // Показываем план дисциплины как базу
+                        'planned_hours' => 0,
                     ]);
                     $tds->setRelation('curriculumSemester', $firstH->semester);
 
@@ -379,6 +388,21 @@ class Show extends Component
                 $virtualTd->setRelation('semesters', $semesters);
 
                 $workloads->put($key, $virtualTd);
+            } else {
+                $workload = $workloads->get($key);
+                foreach ($hours->groupBy('semester_id') as $semesterId => $semesterHours) {
+                    if ($workload->semesters->contains('curriculum_semester_id', $semesterId)) {
+                        continue;
+                    }
+
+                    $first = $semesterHours->first();
+                    $semester = new TeacherDisciplineSemester([
+                        'curriculum_semester_id' => $semesterId,
+                        'planned_hours' => $first->semester?->hours_total ?? 0,
+                    ]);
+                    $semester->setRelation('curriculumSemester', $first->semester);
+                    $workload->semesters->push($semester);
+                }
             }
         }
 
@@ -392,7 +416,7 @@ class Show extends Component
             ->unique();
 
         $conductedMap = collect();
-        if ($hasPublishedSchedule && $allSemesterIds->isNotEmpty()) {
+        if ($allSemesterIds->isNotEmpty()) {
             $conductedMap = HoursTracking::where('teacher_id', $this->teacher->id)
                 ->whereIn('semester_id', $allSemesterIds)
                 ->where('is_cancelled', false)
@@ -405,7 +429,7 @@ class Show extends Component
         $disciplines = TeacherDiscipline::where('teacher_id', $this->teacher->id)
             ->with(['discipline.curriculumPlan', 'discipline.semesters.controlForm', 'semesters.curriculumSemester', 'group', 'subgroup', 'academicYear'])
             ->get()
-            ->groupBy(fn ($td) => $td->discipline?->name ?? 'Без дисциплины');
+            ->groupBy(fn ($td) => $td->discipline?->display_name ?? 'Без дисциплины');
 
         $groupIds = TeacherDiscipline::where('teacher_id', $this->teacher->id)
             ->whereNotNull('group_id')
@@ -425,7 +449,7 @@ class Show extends Component
 
         $roomsByBuilding = collect();
         if ($this->selectedBuildingId) {
-            $roomsByBuilding = Room::where('building_id', $this->selectedBuildingId)
+            $roomsByBuilding = Room::with('roomType')->where('building_id', $this->selectedBuildingId)
                 ->active()
                 ->orderBy('floor')
                 ->orderBy('number')
@@ -436,6 +460,9 @@ class Show extends Component
         $totalHoursSem1 = 0;
         $totalHoursSem2 = 0;
         foreach ($workloads as $td) {
+            if (! $td->exists) {
+                continue;
+            }
             $totalHoursSem1 += $td->semesters
                 ->where('curriculumSemester.semester_in_course', 1)
                 ->sum('planned_hours');
@@ -461,9 +488,9 @@ class Show extends Component
             'disciplinesByPlan' => $disciplinesByPlan,
             'allGroups' => Group::active()->orderBy('name')->get(),
             'academicYears' => AcademicYear::orderBy('year_start', 'desc')->get(),
-            'buildings' => Building::active()->orderBy('name')->get(),
+            'buildings' => Building::active()->withCount('rooms')->orderBy('name')->get(),
             'roomsByBuilding' => $roomsByBuilding,
-            'allBuildings' => Building::active()->with('rooms')->orderBy('name')->get(),
+            'allBuildings' => Building::active()->withCount('rooms')->with('rooms')->orderBy('name')->get(),
         ]);
     }
 

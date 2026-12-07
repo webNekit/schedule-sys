@@ -89,6 +89,19 @@ class DepartmentManager extends Component
         Department::findOrFail($id)->delete();
     }
 
+    public ?int $viewingDepartmentId = null;
+
+    public function showDetail(int $id): void
+    {
+        $this->viewingDepartmentId = $id;
+        $this->dispatch('open-drawer');
+    }
+
+    public function closeDetail(): void
+    {
+        $this->viewingDepartmentId = null;
+    }
+
     public function cancel(): void
     {
         $this->showForm = false;
@@ -107,6 +120,11 @@ class DepartmentManager extends Component
     #[Layout('components.layouts.app')]
     public function render()
     {
+        $detail = null;
+        if ($this->viewingDepartmentId) {
+            $detail = Department::with(['specialties' => fn ($q) => $q->withCount('groups'), 'groups.specialty', 'teachers.position'])->withCount(['specialties', 'groups', 'teachers'])->find($this->viewingDepartmentId);
+        }
+
         return view('livewire.admin.department-manager', [
             'departments' => Department::withCount('teachers', 'groups', 'specialties')
                 ->orderBy('name')
@@ -116,6 +134,7 @@ class DepartmentManager extends Component
                     'id' => $t->id,
                     'label' => trim("{$t->last_name} {$t->first_name}".($t->middle_name ? " {$t->middle_name}" : '')),
                 ])->toArray(),
+            'detail' => $detail,
         ]);
     }
 }

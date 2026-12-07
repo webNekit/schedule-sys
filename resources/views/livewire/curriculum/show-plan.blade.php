@@ -88,6 +88,7 @@
                     ? 'border-gray-900 dark:border-white text-gray-900 dark:text-white'
                     : 'border-transparent text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300' }}">
                 {{ $course }} курс
+                @if($currentCourse === $course)<span class="ml-1.5 inline-flex items-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 align-middle">текущий</span>@endif
             </button>
         @endforeach
     </div>
@@ -105,6 +106,7 @@
                 ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-gray-900 dark:border-white shadow-sm'
                 : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-gray-400 dark:hover:border-gray-500' }}">
             1 семестр@if($sem1) ({{ $sem1['hours_total'] }} ч)@endif
+            @if($currentCourse === $activeCourse && $currentSemesterInCourse === 1)<span class="ml-1.5 inline-flex items-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 align-middle">текущий</span>@endif
         </button>
         @if($sem2)
             <button wire:click="setActiveSemester(2)"
@@ -113,6 +115,7 @@
                     ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-gray-900 dark:border-white shadow-sm'
                     : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-gray-400 dark:hover:border-gray-500' }}">
                 2 семестр ({{ $sem2['hours_total'] }} ч)
+                @if($currentCourse === $activeCourse && $currentSemesterInCourse === 2)<span class="ml-1.5 inline-flex items-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 align-middle">текущий</span>@endif
             </button>
         @endif
     </div>
@@ -233,7 +236,7 @@
                                             <span>Остаток: <span class="{{ $remaining < 0 ? 'text-red-500' : ($remaining == 0 ? 'text-emerald-500' : 'text-gray-500 dark:text-gray-400') }} font-semibold">{{ $remaining }} ч</span></span>
                                             <span>из {{ $semester->hours_total }}</span>
                                         </div>
-                                        <button wire:click="openWorkloadManager({{ $d->id }}, '{{ addslashes($d->name) }}')"
+                                        <button wire:click="openWorkloadManager({{ $d->id }}, '{{ addslashes($d->display_name) }}')"
                                             class="text-[11px] text-gray-400 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 transition-colors flex items-center gap-1 mt-0.5">
                                             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>
                                             Назначить преподавателя
@@ -441,8 +444,12 @@
                                 @php
                                     $practice = $plan->practices->find($row['id']);
                                     $pTeacher = $practice?->teacher;
+                                    $pDiscipline = $practice?->discipline;
                                 @endphp
                                 <div class="flex flex-col items-end gap-1">
+                                    @if($pDiscipline)
+                                        <span class="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">{{ $pDiscipline->code }}</span>
+                                    @endif
                                     @if($pTeacher)
                                         <span class="text-[10px] font-semibold text-gray-500 dark:text-gray-400">{{ $pTeacher->short_name }}</span>
                                     @endif
@@ -483,6 +490,7 @@
                     ? 'border-gray-900 dark:border-white text-gray-900 dark:text-white'
                     : 'border-transparent text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300' }}">
                 {{ $course }} курс
+                @if($currentCourse === $course)<span class="ml-1.5 inline-flex items-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 align-middle">текущий</span>@endif
             </button>
         @endforeach
     </div>
@@ -500,6 +508,7 @@
                 ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-gray-900 dark:border-white shadow-sm'
                 : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-gray-400 dark:hover:border-gray-500' }}">
             1 семестр
+            @if($currentCourse === $activeCourse && $currentSemesterInCourse === 1)<span class="ml-1.5 inline-flex items-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 align-middle">текущий</span>@endif
         </button>
         @if($sem2)
             <button wire:click="setActiveSemester(2)"
@@ -508,6 +517,7 @@
                     ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-gray-900 dark:border-white shadow-sm'
                     : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-gray-400 dark:hover:border-gray-500' }}">
                 2 семестр
+                @if($currentCourse === $activeCourse && $currentSemesterInCourse === 2)<span class="ml-1.5 inline-flex items-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 align-middle">текущий</span>@endif
             </button>
         @endif
     </div>
@@ -607,82 +617,67 @@
 
     {{-- ===== WORKLOAD TAB ===== --}}
     @if($activeTab === 'workload')
-    <div class="rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm">
-        <div class="px-5 py-3.5 border-b border-gray-100 dark:border-gray-700">
-            <h3 class="font-bold text-gray-900 dark:text-white text-sm">Нагрузка преподавателей</h3>
-            <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{{ $plan->academicYear?->name ?? '—' }}</p>
-        </div>
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-                <thead>
-                    <tr class="border-b border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-                        <th class="px-4 py-3 text-left">Преподаватель</th>
-                        <th class="px-4 py-3 text-center w-28">Запланировано</th>
-                        <th class="px-4 py-3 text-center w-24">Проведено</th>
-                        <th class="px-4 py-3 text-left">Дисциплины</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
-                    @forelse($this->teacherWorkloadSummary as $teacher)
-                        @php
-                            $teacherDisciplines = $teacher->disciplines;
-                            $totalPlanned = 0;
-                            $totalConducted = 0;
-                            $disciplineNames = [];
-                            foreach($teacherDisciplines as $td) {
-                                foreach($td->semesters as $tds) {
-                                    $totalPlanned += $tds->planned_hours;
-                                    $totalConducted += $tds->actual_hours;
-                                }
-                                if($td->discipline) {
-                                    $disciplineNames[] = $td->discipline->name;
-                                }
-                            }
-                            $disciplineNames = array_unique($disciplineNames);
-                        @endphp
-                        <tr class="hover:bg-gray-50/40 dark:hover:bg-gray-700/20 transition-colors">
-                            <td class="px-4 py-3">
-                                <div class="flex items-center gap-3">
-                                    <div class="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center shrink-0">
-                                        <svg class="w-4 h-4 text-gray-500 dark:text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+        @php $workloadData = $this->teacherWorkloadContactHours ?? []; @endphp
+        <div class="rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm">
+            <div class="px-5 py-3.5 border-b border-gray-100 dark:border-gray-700">
+                <h3 class="font-bold text-gray-900 dark:text-white text-sm">Нагрузка преподавателей</h3>
+                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{{ $plan->academicYear?->name ?? '—' }}</p>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+                            <th class="px-4 py-3 text-left">Преподаватель</th>
+                            <th class="px-4 py-3 text-center w-28">Запланировано</th>
+                            <th class="px-4 py-3 text-center w-24">Учтено</th>
+                            <th class="px-4 py-3 text-left">Дисциплины</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                        @forelse($workloadData as $teacherId => $teacher)
+                            <tr class="hover:bg-gray-50/40 dark:hover:bg-gray-700/20 transition-colors">
+                                <td class="px-4 py-3">
+                                    <div class="flex items-center gap-3">
+                                        <div class="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center shrink-0">
+                                            <svg class="w-4 h-4 text-gray-500 dark:text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+                                        </div>
+                                        <div>
+                                            <p class="font-semibold text-gray-800 dark:text-white">{{ $teacher['name'] }}</p>
+                                            @if(! empty($teacher['position']))
+                                                <p class="text-[10px] text-gray-400 mt-0.5">{{ $teacher['position'] }}</p>
+                                            @endif
+                                        </div>
                                     </div>
-                                    <div>
-                                        <p class="font-semibold text-gray-800 dark:text-white">{{ $teacher->full_name }}</p>
-                                        @if($teacher->position)
-                                            <p class="text-[10px] text-gray-400 mt-0.5">{{ $teacher->position?->name }}</p>
+                                </td>
+                                <td class="px-4 py-3 text-center font-bold text-gray-800 dark:text-gray-200">{{ $teacher['planned'] }} ч</td>
+                                <td class="px-4 py-3 text-center">
+                                    <span class="font-bold {{ $teacher['conducted'] >= $teacher['planned'] ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400' }}">
+                                        {{ $teacher['conducted'] }} ч
+                                    </span>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <div class="flex flex-wrap gap-1">
+                                        @foreach(array_slice($teacher['disciplines'], 0, 4) as $dName)
+                                            <span class="px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-[11px] text-gray-600 dark:text-gray-400 max-w-[200px] truncate">{{ $dName }}</span>
+                                        @endforeach
+                                        @if(count($teacher['disciplines']) > 4)
+                                            <span class="px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-[11px] text-gray-500">+{{ count($teacher['disciplines']) - 4 }}</span>
                                         @endif
                                     </div>
-                                </div>
-                            </td>
-                            <td class="px-4 py-3 text-center font-bold text-gray-800 dark:text-gray-200">{{ $totalPlanned }} ч</td>
-                            <td class="px-4 py-3 text-center">
-                                <span class="font-bold {{ $totalConducted >= $totalPlanned ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400' }}">
-                                    {{ $totalConducted }} ч
-                                </span>
-                            </td>
-                            <td class="px-4 py-3">
-                                <div class="flex flex-wrap gap-1">
-                                    @foreach(array_slice($disciplineNames, 0, 4) as $dName)
-                                        <span class="px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-[11px] text-gray-600 dark:text-gray-400 max-w-[200px] truncate">{{ $dName }}</span>
-                                    @endforeach
-                                    @if(count($disciplineNames) > 4)
-                                        <span class="px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-[11px] text-gray-500">+{{ count($disciplineNames) - 4 }}</span>
-                                    @endif
-                                </div>
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="4" class="px-6 py-12 text-center text-gray-400 italic">
-                                Преподаватели ещё не назначены. Перейдите в раздел «План дисциплин» для назначения.
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="4" class="px-6 py-12 text-center text-gray-400 italic">
+                                    Преподаватели ещё не назначены. Перейдите в раздел «План дисциплин» для назначения.
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
         </div>
-    </div>
-    @endif {{-- end workload tab --}}
+    @endif
 
     {{-- ===== MODALS ===== --}}
 
@@ -741,6 +736,17 @@
                             {{ $selectedP->course_number }} курс · {{ $selectedP->name ?: 'Практика' }}
                         </div>
                     @endif
+                    <div>
+                        <label class="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">Дисциплина практики</label>
+                        <select wire:model="practiceDisciplineId"
+                            class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm focus:border-gray-500 outline-none transition-colors">
+                            <option value="">Автоматический выбор</option>
+                            @foreach($plan->disciplines->where('category', 'practice')->sortBy('code') as $discipline)
+                                <option value="{{ $discipline->id }}">{{ $discipline->code }} — {{ $discipline->short_name ?: $discipline->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('practiceDisciplineId') <p class="text-xs text-red-500 mt-1">{{ $message }}</p> @enderror
+                    </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">Преподаватель</label>
                         <select wire:model="practiceTeacherId"

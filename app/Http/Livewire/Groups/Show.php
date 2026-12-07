@@ -11,14 +11,20 @@ use App\Models\Department;
 use App\Models\Group;
 use App\Models\GroupBuilding;
 use App\Models\GroupCurriculumAssignment;
+use App\Models\HoursTracking;
 use App\Models\Specialty;
 use App\Models\Teacher;
 use App\Models\TeacherDiscipline;
+use App\Models\TeacherPosition;
+use App\Services\Curriculum\GroupWorkloadParserService;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 class Show extends Component
 {
+    use WithFileUploads;
+
     public Group $group;
 
     public ?int $selectedCourse = null;
@@ -59,6 +65,32 @@ class Show extends Component
 
     public ?int $disciplineTeacherFilter = null;
 
+    public bool $showWorkloadImport = false;
+
+    public $workloadFile;
+
+    public array $workloadPreviewData = [];
+
+    public array $workloadSelectedRows = [];
+
+    public bool $showWorkloadTeacherCreate = false;
+
+    public string $workloadNewLastName = '';
+
+    public string $workloadNewFirstName = '';
+
+    public string $workloadNewMiddleName = '';
+
+    public ?int $workloadPendingRowIdx = null;
+
+    public ?int $teacherAssignDisciplineId = null;
+
+    public bool $showTeacherAssignModal = false;
+
+    public string $teacherAssignSearch = '';
+
+    public ?int $selectedTeacherForAssign = null;
+
     public function mount(Group $group): void
     {
         $this->group = $group->load([
@@ -73,12 +105,15 @@ class Show extends Component
         $this->selectedSpecialtyId = $group->specialty_id;
     }
 
+    public int $groupFormEnrollmentYear = 0;
+
     public function openGroupForm(): void
     {
         $this->groupFormName = $this->group->name;
         $this->groupFormSpecialtyId = $this->group->specialty_id;
         $this->groupFormDepartmentId = $this->group->department_id;
         $this->groupFormAcademicYearId = $this->group->academic_year_id;
+        $this->groupFormEnrollmentYear = $this->group->enrollment_year ?? ($this->group->academicYear?->year_start ?? (int) date('Y'));
         $this->groupFormShift = $this->group->shift;
         $this->groupFormStudentsCount = $this->group->students_count;
         $this->groupFormCourse = $this->group->current_course;
@@ -92,16 +127,28 @@ class Show extends Component
             'groupFormSpecialtyId' => 'nullable|integer|exists:specialties,id',
             'groupFormDepartmentId' => 'nullable|integer|exists:departments,id',
             'groupFormAcademicYearId' => 'nullable|integer|exists:academic_years,id',
+            'groupFormEnrollmentYear' => 'nullable|integer|min:2000|max:2100',
             'groupFormShift' => 'nullable|integer|in:1,2',
             'groupFormStudentsCount' => 'nullable|integer|min:0',
             'groupFormCourse' => 'nullable|integer|min:1',
         ]);
 
+        $enrollmentYear = $this->groupFormEnrollmentYear ?: null;
+        $enrollmentDate = $enrollmentYear ? sprintf('%04d-09-01', $enrollmentYear) : $this->group->enrollment_date;
+        $resolvedAcademicYearId = $this->groupFormAcademicYearId;
+        if ($enrollmentYear) {
+            $yearByEnrollment = AcademicYear::where('year_start', $enrollmentYear)->first();
+            if ($yearByEnrollment) {
+                $resolvedAcademicYearId = $yearByEnrollment->id;
+            }
+        }
         $this->group->update([
             'name' => $this->groupFormName,
             'specialty_id' => $this->groupFormSpecialtyId,
             'department_id' => $this->groupFormDepartmentId,
-            'academic_year_id' => $this->groupFormAcademicYearId,
+            'academic_year_id' => $resolvedAcademicYearId,
+            'enrollment_year' => $enrollmentYear,
+            'enrollment_date' => $enrollmentDate,
             'shift' => $this->groupFormShift,
             'students_count' => $this->groupFormStudentsCount,
             'current_course' => $this->groupFormCourse,
@@ -208,13 +255,105 @@ class Show extends Component
         $this->group->load('buildings');
     }
 
+    public function openWorkloadImport(): void
+    {
+        $this->showWorkloadImport = true;
+        $this->dispatch('open-drawer');
+    }
+
+    public function closeWorkloadImport(): void
+    {
+        $this->showWorkloadImport = false;
+        $this->workloadFile = null;
+        $this->workloadPreviewData = [];
+        $this->workloadSelectedRows = [];
+    }
+
+    public function previewWorkload(GroupWorkloadParserService $parser): void
+    {
+        $this->validate(['workloadFile' => 'required|file|mimes:xlsx,xls|max:10240']);
+        $path = $this->workloadFile->getRealPath();
+        $parsed = $parser->parseFile($path, $this->group);
+        $this->workloadPreviewData = $parsed;
+        session(['group_workload_preview_'.$this->group->id => $parsed]);
+        $this->dispatch('workload-preview-ready', url: route('groups.workload.preview', $this->group));
+    }
+
+    public function importWorkload(GroupWorkloadParserService $parser): void
+    {
+        if (empty($this->workloadSelectedRows)) {
+            session()->flash('error', 'Выберите хотя бы одну строку');
+
+            return;
+        }
+        $result = $parser->importSelected($this->group, $this->workloadPreviewData, $this->workloadSelectedRows);
+        if ($result['imported'] > 0) {
+            session()->flash('message', "Импорт для группы {$this->group->name} завершён: {$result['imported']} записей, преподавателей создано: {$result['created_teachers']}");
+        }
+        if (! empty($result['errors'])) {
+            session()->flash('error', implode(', ', $result['errors']));
+        }
+        $this->closeWorkloadImport();
+    }
+
+    public function createTeacherForWorkloadRow(int $idx): void
+    {
+        $row = $this->workloadPreviewData['rows'][$idx] ?? null;
+        if (! $row || ($row['teacher_found'] ?? false)) {
+            return;
+        }
+        $parts = preg_split('/\s+/', trim($row['teacher_raw'] ?? ''));
+        $this->workloadNewLastName = trim($parts[0] ?? $row['teacher_raw'] ?? '');
+        $this->workloadNewFirstName = trim($parts[1] ?? '');
+        $this->workloadNewMiddleName = trim($parts[2] ?? '');
+        $this->workloadPendingRowIdx = $idx;
+        $this->showWorkloadTeacherCreate = true;
+        $this->dispatch('open-drawer');
+    }
+
+    public function closeWorkloadTeacherCreate(): void
+    {
+        $this->showWorkloadTeacherCreate = false;
+        $this->workloadPendingRowIdx = null;
+        $this->reset(['workloadNewLastName', 'workloadNewFirstName', 'workloadNewMiddleName']);
+    }
+
+    public function saveWorkloadTeacher(): void
+    {
+        $this->validate([
+            'workloadNewLastName' => 'required|string|max:255',
+            'workloadNewFirstName' => 'required|string|max:255',
+            'workloadNewMiddleName' => 'nullable|string|max:255',
+        ]);
+        $teacher = Teacher::create([
+            'last_name' => $this->workloadNewLastName,
+            'first_name' => $this->workloadNewFirstName,
+            'middle_name' => $this->workloadNewMiddleName ?: null,
+            'full_name' => trim($this->workloadNewLastName.' '.$this->workloadNewFirstName.' '.$this->workloadNewMiddleName),
+            'short_name' => $this->workloadNewLastName.' '.mb_substr($this->workloadNewFirstName, 0, 1).'.'.($this->workloadNewMiddleName ? mb_substr($this->workloadNewMiddleName, 0, 1).'.' : ''),
+            'department_id' => Department::first()?->id ?? 1,
+            'position_id' => TeacherPosition::first()?->id,
+            'is_active' => true,
+        ]);
+        if ($this->workloadPendingRowIdx !== null && isset($this->workloadPreviewData['rows'][$this->workloadPendingRowIdx])) {
+            $idx = $this->workloadPendingRowIdx;
+            $this->workloadPreviewData['rows'][$idx]['teacher_found'] = true;
+            $this->workloadPreviewData['rows'][$idx]['teacher'] = ['id' => $teacher->id, 'name' => $teacher->full_name];
+            $this->workloadPreviewData['rows'][$idx]['teacher_label'] = $teacher->full_name;
+            $this->workloadPreviewData['rows'][$idx]['can_create_teacher'] = false;
+            session(['group_workload_preview_'.$this->group->id => $this->workloadPreviewData]);
+        }
+        $this->closeWorkloadTeacherCreate();
+        session()->flash('message', 'Преподаватель '.$teacher->full_name.' создан');
+    }
+
     #[Layout('components.layouts.app')]
     public function render()
     {
         $currentYear = AcademicYear::where('is_current', true)->first();
 
         $assignments = $this->group->curriculumAssignments()
-            ->with(['curriculumPlan.disciplines.semesters', 'academicYear'])
+            ->with(['curriculumPlan.disciplines.semesters.discipline', 'curriculumPlan.disciplines.semesters.controlForm', 'academicYear'])
             ->get();
 
         // Фильтруем дисциплины и семестры: показываем только те, что относятся к ТЕКУЩЕМУ учебному году
@@ -248,9 +387,18 @@ class Show extends Component
         $teacherAssignments = TeacherDiscipline::whereIn(
             'discipline_id',
             $disciplines->pluck('id')
-        )->with(['teacher', 'discipline', 'group'])->get()->groupBy('discipline_id');
+        )->where(fn ($query) => $query->where('group_id', $this->group->id)->orWhereNull('group_id'))
+            ->with(['teacher', 'discipline', 'group'])->get()->groupBy('discipline_id');
 
         $disciplineIds = $disciplines->pluck('id');
+        $accountedHours = HoursTracking::where('group_id', $this->group->id)
+            ->whereIn('semester_id', $semesters->pluck('id'))
+            ->where('academic_year_id', $activeAssignment?->academic_year_id)
+            ->where('is_cancelled', false)
+            ->where('counts_for_group', true)
+            ->selectRaw('semester_id, SUM(hours_conducted) as total')
+            ->groupBy('semester_id')
+            ->pluck('total', 'semester_id');
 
         $filteredTeacherAssignments = $teacherAssignments;
         if ($this->disciplineTeacherFilter) {
@@ -277,11 +425,13 @@ class Show extends Component
             ->get();
 
         $teachersByDiscipline = Teacher::active()
-            ->whereHas('disciplines', fn ($q) => $q->whereIn('discipline_id', $disciplineIds))
+            ->whereHas('disciplines', fn ($q) => $q->whereIn('discipline_id', $disciplineIds)
+                ->where(fn ($groups) => $groups->where('group_id', $this->group->id)->orWhereNull('group_id')))
             ->orderBy('last_name')
             ->get();
 
         return view('livewire.groups.show', [
+            'group' => $this->group,
             'assignments' => $assignments,
             'activeAssignment' => $activeAssignment,
             'currentYear' => $currentYear,
@@ -292,6 +442,7 @@ class Show extends Component
             'semestersForCourse' => $semestersForCourse,
             'availableSemesters' => $availableSemesters,
             'teacherAssignments' => $teacherAssignments,
+            'accountedHours' => $accountedHours,
             'specialties' => Specialty::where('is_active', true)->orderBy('name')->get(),
             'departments' => Department::active()->orderBy('name')->get(),
             'academicYears' => AcademicYear::orderBy('year_start', 'desc')->get(),
@@ -300,6 +451,56 @@ class Show extends Component
             'plansForSpecialty' => $plansForSpecialty,
             'teachersByDiscipline' => $teachersByDiscipline,
         ]);
+    }
+
+    public function openTeacherAssign(int $disciplineId): void
+    {
+        $this->teacherAssignDisciplineId = $disciplineId;
+        $this->selectedTeacherForAssign = null;
+        $this->teacherAssignSearch = '';
+        $this->showTeacherAssignModal = true;
+    }
+
+    public function selectTeacherForAssign(int $teacherId): void
+    {
+        $this->selectedTeacherForAssign = $teacherId;
+        $this->assignTeacherToDiscipline();
+    }
+
+    public function assignTeacherToDiscipline(): void
+    {
+        if (! $this->teacherAssignDisciplineId || ! $this->selectedTeacherForAssign) {
+            return;
+        }
+
+        $exists = TeacherDiscipline::where('discipline_id', $this->teacherAssignDisciplineId)
+            ->where('teacher_id', $this->selectedTeacherForAssign)
+            ->where('group_id', $this->group->id)
+            ->exists();
+
+        if (! $exists) {
+            TeacherDiscipline::create([
+                'discipline_id' => $this->teacherAssignDisciplineId,
+                'teacher_id' => $this->selectedTeacherForAssign,
+                'group_id' => $this->group->id,
+                'is_active' => true,
+            ]);
+        }
+
+        $this->showTeacherAssignModal = false;
+        $this->teacherAssignDisciplineId = null;
+        $this->selectedTeacherForAssign = null;
+        session()->flash('message', 'Преподаватель привязан к дисциплине');
+
+        // Перезагружаем данные
+        $this->mount($this->group);
+    }
+
+    public function closeTeacherAssignModal(): void
+    {
+        $this->showTeacherAssignModal = false;
+        $this->teacherAssignDisciplineId = null;
+        $this->selectedTeacherForAssign = null;
     }
 
     public function selectCourse(int $course): void

@@ -40,7 +40,7 @@
                     <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                         @foreach ($this->disciplines as $discipline)
                             <tr wire:key="discipline-{{ $discipline->id }}">
-                                <td class="px-4 py-3 font-medium">{{ $discipline->name }}</td>
+                                <td class="px-4 py-3 font-medium">{{ $discipline->display_name }}</td>
                                 <td class="px-4 py-3">
                                     <select wire:model="assignments.{{ $discipline->id }}" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
                                         <option value="">Не назначен</option>

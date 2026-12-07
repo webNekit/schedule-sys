@@ -103,4 +103,44 @@ class Specialty extends Model
 
         return $months > 0 ? "{$years},{$months}" : (string) $years;
     }
+
+    public static function formatDuration(?string $value): string
+    {
+        if ($value === null || trim($value) === '') {
+            return '—';
+        }
+        $value = str_replace('.', ',', trim($value));
+        [$y, $m] = array_pad(explode(',', $value, 2), 2, null);
+        $years = (int) $y;
+        $months = $m !== null && $m !== '' ? (int) $m : 0;
+        if ($years === 0 && $months === 0) {
+            return '—';
+        }
+        $parts = [];
+        if ($years > 0) {
+            $parts[] = $years.' '.self::plural($years, ['год', 'года', 'лет']);
+        }
+        if ($months > 0) {
+            $parts[] = $months.' '.self::plural($months, ['месяц', 'месяца', 'месяцев']);
+        }
+
+        return implode(' ', $parts);
+    }
+
+    private static function plural(int $n, array $forms): string
+    {
+        $n = abs($n) % 100;
+        $n1 = $n % 10;
+        if ($n > 10 && $n < 20) {
+            return $forms[2];
+        }
+        if ($n1 > 1 && $n1 < 5) {
+            return $forms[1];
+        }
+        if ($n1 === 1) {
+            return $forms[0];
+        }
+
+        return $forms[2];
+    }
 }

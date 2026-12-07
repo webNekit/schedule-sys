@@ -125,6 +125,7 @@ class CustomRuleEvaluator
             'date' => $date->toDateString(),
             'course' => $lesson->group?->current_course,
             'shift' => $lesson->group?->shift,
+            'is_parallel_secondary' => (bool) $lesson->is_parallel_secondary,
         ];
     }
 
@@ -193,8 +194,33 @@ class CustomRuleEvaluator
         $op = $def['op'] ?? '<=';
         $threshold = (int) ($def['value'] ?? 0);
 
+        // Вторичные пары параллели — та же пара группы (другая подгруппа): не считаем.
+        $matched = array_values(array_filter($matched, fn ($r) => empty($r['is_parallel_secondary'])));
+
+        // Сдвоенная пара (две пары подряд по одной дисциплине у группы) — одно занятие,
+        // если правило считает по дисциплине (например, «не повторять дисциплину в день»).
+        if (in_array('discipline_id', $groupBy, true)) {
+            $present = [];
+            foreach ($matched as $r) {
+                $present[$r['group_id'].'|'.$r['discipline_id'].'|'.$r['date'].'|'.$r['lesson_number']] = true;
+            }
+            $matched = array_values(array_filter($matched, fn ($r) => ! isset($present[$r['group_id'].'|'.$r['discipline_id'].'|'.$r['date'].'|'.((int) $r['lesson_number'] - 1)])));
+        }
+
         $buckets = [];
         foreach ($matched as $r) {
+            // Пары без значения в измерении группировки (служебная отметка практики
+            // без преподавателя/кабинета) не считаем — иначе они слипаются в «пустой» ключ.
+            $hasEmptyDimension = false;
+            foreach ($groupBy as $field) {
+                if (($r[$field] ?? null) === null || ($r[$field] ?? '') === '') {
+                    $hasEmptyDimension = true;
+                    break;
+                }
+            }
+            if ($hasEmptyDimension) {
+                continue;
+            }
             $key = implode('|', array_map(fn ($f) => (string) ($r[$f] ?? ''), $groupBy));
             $buckets[$key][] = $r;
         }

@@ -12,6 +12,16 @@ class ScheduleLessonObserver
 {
     public function __construct(private readonly HoursTrackingService $hoursTracking) {}
 
+    public function creating(ScheduleLesson $lesson): void
+    {
+        $this->normalizeDistanceAttributes($lesson);
+    }
+
+    public function updating(ScheduleLesson $lesson): void
+    {
+        $this->normalizeDistanceAttributes($lesson);
+    }
+
     /**
      * Новый урок в опубликованной версии (например, назначенная замена) —
      * начисляем часы преподавателю. Без этого заменяющий «отводил бы пару бесплатно».
@@ -36,14 +46,15 @@ class ScheduleLessonObserver
         // Если урок был отменен или заменен
         $isCancelled = $lesson->status === 'cancelled';
 
-        $tracking = HoursTracking::where('schedule_lesson_id', $lesson->id)->first();
+        $tracking = HoursTracking::where('schedule_lesson_id', $lesson->id)->where('is_cancelled', false)->first();
 
         // ВОЗВРАТ ЧАСОВ ПРИ ЗАМЕНЕ ИЛИ ОТМЕНЕ:
         // если поменяли препода или урок отменён — гасим старую запись.
         // Но только для ещё не проведённых пар (дата сегодня/в будущем):
         // прошедшую пару преподаватель реально отвёл — его часы не отнимаем.
         if ($tracking && ! $tracking->is_cancelled && $this->isNotYetConducted($lesson)) {
-            if ((int) $tracking->teacher_id !== (int) $lesson->teacher_id || $isCancelled) {
+            if ((int) $tracking->teacher_id !== (int) $lesson->teacher_id || $isCancelled
+                || $lesson->wasChanged(['group_id', 'discipline_id', 'date', 'lesson_type_id', 'is_parallel_secondary'])) {
                 $tracking->update(['is_cancelled' => true, 'notes' => 'Замена или отмена']);
             }
         }
@@ -76,6 +87,14 @@ class ScheduleLessonObserver
         return $lesson->version_id
             ? ScheduleVersion::find($lesson->version_id)
             : null;
+    }
+
+    private function normalizeDistanceAttributes(ScheduleLesson $lesson): void
+    {
+        if ($lesson->is_distance) {
+            $lesson->room_id = null;
+            $lesson->building_id = null;
+        }
     }
 
     /**

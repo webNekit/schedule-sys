@@ -86,13 +86,13 @@
     </div>
 
     @if ($showForm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" wire:click.self="cancel">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-                <div class="p-6 border-b border-gray-200 dark:border-gray-700">
-                    <h3 class="text-lg font-semibold">{{ $editId ? 'Редактировать пользователя' : 'Создать пользователя' }}</h3>
-                </div>
-
-                <form wire:submit="save" class="p-6 space-y-5">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">{{ $editId ? 'Редактировать пользователя' : 'Создать пользователя' }}</h3>
+            <button wire:click="cancel" class="drawer__close">✕</button>
+        </div>
+<form wire:submit="save" class="space-y-5">
                     <div>
                         <label class="block text-sm font-medium mb-1">Имя <span class="text-red-500">*</span></label>
                         <input wire:model="name" type="text" class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition">
@@ -159,7 +159,7 @@
                         </button>
                     </div>
                 </form>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 </div>

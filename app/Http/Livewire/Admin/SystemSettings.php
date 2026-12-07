@@ -5,10 +5,16 @@ declare(strict_types=1);
 namespace App\Http\Livewire\Admin;
 
 use App\Models\AcademicYear;
+use App\Models\BellSchedule;
 use App\Models\Group;
+use App\Models\Holiday;
 use App\Models\SportComplexSlot;
 use App\Models\SystemSetting;
+use App\Models\Vacation;
 use App\Services\GroupPromotionService;
+use App\Services\Schedule\SchedulingRuleResolver;
+use App\Services\Schedule\SportComplexPlanner;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -40,11 +46,61 @@ class SystemSettings extends Component
 
     public string $newYearDateEnd = '';
 
+    public array $bellSchedules = [];
+
     public function mount(): void
     {
         $year = AcademicYear::where('is_current', true)->first();
         $this->currentAcademicYearId = $year?->id;
         $this->loadSettings();
+        $this->loadBellSchedules();
+    }
+
+    public function loadBellSchedules(): void
+    {
+        $records = BellSchedule::where('shift_number', 1)->orderBy('lesson_number')->get();
+        if ($records->isEmpty()) {
+            $records = collect(range(1, 7))->map(fn ($n) => new BellSchedule([
+                'lesson_number' => $n,
+                'shift_number' => 1,
+                'time_start' => sprintf('%02d:%02d', 8 + intdiv(($n - 1) * 100, 60), (($n - 1) * 100) % 60),
+                'time_end' => sprintf('%02d:%02d', 9 + intdiv(($n - 1) * 100, 60), (($n - 1) * 100) % 60),
+                'is_active' => true,
+            ]));
+        }
+        $fallback = [1 => ['08:15', '09:45'], 2 => ['09:55', '11:25'], 3 => ['11:35', '13:05'], 4 => ['13:15', '14:45'], 5 => ['14:55', '16:25'], 6 => ['16:35', '18:05'], 7 => ['18:15', '19:45']];
+        $this->bellSchedules = $records->map(function ($r) use ($fallback) {
+            $n = (int) $r->lesson_number;
+            $start = $r->time_start ? $r->time_start->format('H:i') : ($fallback[$n][0] ?? '08:00');
+            $end = $r->time_end ? $r->time_end->format('H:i') : ($fallback[$n][1] ?? '09:30');
+
+            return ['id' => $r->id, 'lesson_number' => $n, 'time_start' => $start, 'time_end' => $end, 'is_active' => (bool) $r->is_active];
+        })->values()->toArray();
+        while (count($this->bellSchedules) < 7) {
+            $n = count($this->bellSchedules) + 1;
+            $this->bellSchedules[] = ['id' => null, 'lesson_number' => $n, 'time_start' => $fallback[$n][0], 'time_end' => $fallback[$n][1], 'is_active' => true];
+        }
+    }
+
+    public function saveBellSchedules(): void
+    {
+        foreach ($this->bellSchedules as $row) {
+            $n = (int) ($row['lesson_number'] ?? 0);
+            if ($n < 1 || $n > 7) {
+                continue;
+            }
+            $start = trim($row['time_start'] ?? '');
+            $end = trim($row['time_end'] ?? '');
+            if (! preg_match('/^\d{2}:\d{2}$/', $start) || ! preg_match('/^\d{2}:\d{2}$/', $end)) {
+                continue;
+            }
+            BellSchedule::updateOrCreate(
+                ['shift_number' => 1, 'lesson_number' => $n],
+                ['name' => $n.' пара (1 смена)', 'time_start' => $start, 'time_end' => $end, 'is_active' => true, 'sort_order' => $n]
+            );
+        }
+        $this->loadBellSchedules();
+        session()->flash('message', 'Время звонков сохранено');
     }
 
     public function openYearForm(): void
@@ -96,7 +152,12 @@ class SystemSettings extends Component
 
         $this->settings = $records->mapWithKeys(function ($setting) {
             $value = $setting->value;
-            if ($setting->type === 'json') {
+            $type = $setting->type;
+            // Списки (рабочие дни, номера пар) могли сохраниться строкой «[1,2,3]» / «{"1":[1,2]}» с типом string.
+            if ($type !== 'json' && is_string($value) && (str_starts_with(ltrim($value), '[') || str_starts_with(ltrim($value), '{')) && is_array(json_decode($value, true))) {
+                $type = 'json';
+            }
+            if ($type === 'json') {
                 $value = json_decode($setting->value, true);
             } elseif ($setting->type === 'integer') {
                 $value = (int) $setting->value;
@@ -108,7 +169,7 @@ class SystemSettings extends Component
                 $setting->key => [
                     'id' => $setting->id,
                     'value' => $value,
-                    'type' => $setting->type,
+                    'type' => $type,
                     'group' => $setting->group,
                     'label' => $setting->label,
                     'description' => $setting->description,
@@ -123,7 +184,8 @@ class SystemSettings extends Component
             $value = $data['value'];
             $type = $data['type'] ?? 'json';
 
-            if ($type === 'json' && is_array($value)) {
+            if (is_array($value)) {
+                $type = 'json';
                 $value = json_encode($value, JSON_UNESCAPED_UNICODE);
             } elseif ($type === 'boolean') {
                 $value = $value ? 'true' : 'false';
@@ -171,7 +233,8 @@ class SystemSettings extends Component
         $value = $data['value'];
         $type = $data['type'] ?? 'json';
 
-        if ($type === 'json' && is_array($value)) {
+        if (is_array($value)) {
+            $type = 'json';
             $value = json_encode($value, JSON_UNESCAPED_UNICODE);
         } elseif ($type === 'boolean') {
             $value = $value ? 'true' : 'false';
@@ -245,6 +308,48 @@ class SystemSettings extends Component
         $this->persistSetting($key);
     }
 
+    public string $newHolidayDate = '';
+
+    public string $newHolidayName = '';
+
+    public string $newVacationName = '';
+
+    public string $newVacationStart = '';
+
+    public string $newVacationEnd = '';
+
+    public function addHoliday(): void
+    {
+        $this->validate(['newHolidayDate' => 'required|date', 'newHolidayName' => 'required|string|max:255']);
+        Holiday::create(['date' => $this->newHolidayDate, 'name' => $this->newHolidayName, 'year' => (int) Carbon::parse($this->newHolidayDate)->year]);
+        $this->newHolidayDate = '';
+        $this->newHolidayName = '';
+        session()->flash('message', 'Праздник добавлен');
+    }
+
+    public function deleteHoliday(int $id): void
+    {
+        Holiday::whereKey($id)->delete();
+        session()->flash('message', 'Праздник удалён');
+    }
+
+    public function addVacation(): void
+    {
+        $this->validate(['newVacationName' => 'required|string|max:255', 'newVacationStart' => 'required|date', 'newVacationEnd' => 'required|date|after_or_equal:newVacationStart']);
+        $year = AcademicYear::where('is_current', true)->first();
+        Vacation::create(['name' => $this->newVacationName, 'start_date' => $this->newVacationStart, 'end_date' => $this->newVacationEnd, 'academic_year_id' => $year?->id]);
+        $this->newVacationName = '';
+        $this->newVacationStart = '';
+        $this->newVacationEnd = '';
+        session()->flash('message', 'Каникулы добавлены');
+    }
+
+    public function deleteVacation(int $id): void
+    {
+        Vacation::whereKey($id)->delete();
+        session()->flash('message', 'Каникулы удалены');
+    }
+
     #[Computed]
     public function academicYears(): Collection
     {
@@ -261,6 +366,11 @@ class SystemSettings extends Component
             return;
         }
 
+        // Физкультура только в разрешённые дни (правило «Выезд в спорткомплекс», по умолчанию пн–пт).
+        if (! in_array($weekday, app(SchedulingRuleResolver::class)->sportWeekdays(), true)) {
+            return;
+        }
+
         SportComplexSlot::firstOrCreate([
             'group_id' => $groupId,
             'weekday' => $weekday,
@@ -271,6 +381,20 @@ class SystemSettings extends Component
     public function removeSportGroup(int $slotId): void
     {
         SportComplexSlot::whereKey($slotId)->delete();
+    }
+
+    /**
+     * Автоматически распределить дни выезда групп в спорткомплекс
+     * (пары по смене, равномерная нагрузка на преподавателей физкультуры).
+     */
+    public function autoAssignSportDays(SportComplexPlanner $planner): void
+    {
+        $result = $planner->assign();
+        $message = "Дни физкультуры распределены: групп {$result['groups']}";
+        if (! empty($result['overloaded'])) {
+            $message .= '. Перегрузка преподавателей: '.count($result['overloaded']).' — проверьте вручную';
+        }
+        session()->flash('message', $message);
     }
 
     public function saveSportSchedule(): void
@@ -285,22 +409,12 @@ class SystemSettings extends Component
             ->forget(['generation', 'schedule', null, ''])
             ->filter(fn ($items, $group) => $group !== null && $group !== '');
 
-        $sportSlots = SportComplexSlot::with('group:id,name')->get();
-
         return view('livewire.admin.system-settings', [
             'groups' => $groups,
             'academicYears' => $this->academicYears,
             'groupsCount' => Group::where('is_active', true)->count(),
-            // Слоты спорткомплекса, сгруппированные по "день-пара" для сетки.
-            'sportSlotsByCell' => $sportSlots->groupBy(fn ($s) => $s->weekday.'-'.$s->lesson_number),
-            // Все активные группы для выбора в ячейках (формат searchable-select).
-            'sportGroupOptions' => Group::where('is_active', true)
-                ->orderBy('name')
-                ->get(['id', 'name'])
-                ->map(fn ($g) => ['id' => $g->id, 'label' => $g->name])
-                ->all(),
-            // Физкультурный блок сдвоенный, ставится с 1-й по 4-ю пару.
-            'sportComplexPairs' => range(1, 4),
+            'holidays' => Holiday::orderBy('date')->get(),
+            'vacations' => Vacation::orderBy('start_date')->get(),
         ]);
     }
 }

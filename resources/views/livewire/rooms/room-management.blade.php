@@ -25,7 +25,15 @@
         <button wire:click="switchTab('buildings')" class="px-4 py-2 rounded-lg text-sm font-medium transition {{ $activeTab === 'buildings' ? 'bg-white dark:bg-gray-700 shadow-sm' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900' }}">
             Корпуса
         </button>
+        <button wire:click="switchTab('teachers')" class="px-4 py-2 rounded-lg text-sm font-medium transition {{ in_array($activeTab, ['teachers', 'days'], true) ? 'bg-white dark:bg-gray-700 shadow-sm' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900' }}">
+            Преподаватели и корпуса
+        </button>
     </div>
+
+    @if (in_array($activeTab, ['teachers', 'days'], true))
+        {{-- Преподаватели и корпуса: обычные корпуса и особые дни (аудитории преподавателя — в его карточке) --}}
+        <livewire:rooms.teacher-days wire:key="teacher-days" />
+    @endif
 
     @if ($activeTab === 'buildings')
         <!-- ─── BUILDINGS ─── -->
@@ -84,49 +92,55 @@
                 </form>
             </div>
         </div>
-    @else
-        <!-- ─── ROOMS ─── -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div class="lg:col-span-2 bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-                <div class="mb-4">
-                    <label class="block text-sm font-medium mb-1">Корпус</label>
-                    <select wire:model.live="selectedBuildingId" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
-                        <option value="">Выберите корпус</option>
-                        @foreach ($buildings as $building)
-                            <option value="{{ $building->id }}">{{ $building->name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                @if ($selectedBuilding && $selectedBuilding->rooms->isNotEmpty())
-                    @php $floors = $selectedBuilding->rooms->groupBy('floor')->sortKeys(); @endphp
-                    @foreach ($floors as $floor => $floorRooms)
-                        <div class="mb-4">
-                            <h4 class="text-sm font-medium text-gray-500 mb-2">Этаж {{ $floor }}</h4>
-                            <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
-                                @foreach ($floorRooms as $room)
-                                    <button wire:click="editRoom({{ $room->id }})" class="p-3 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-emerald-400 dark:hover:border-emerald-600 text-left transition">
-                                        <div class="font-medium">{{ $room->number }}</div>
-                                        <div class="text-xs text-gray-500">{{ $room->roomType?->short_name ?? $room->roomType?->name ?? '' }}</div>
-                                        <div class="text-xs text-gray-400">{{ $room->capacity }} мест</div>
-                                    </button>
-                                @endforeach
-                            </div>
-                        </div>
+    @elseif ($activeTab === 'rooms')
+        <div class="flex justify-end mb-4">
+            <button wire:click="createRoom" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-medium transition">+ Добавить аудиторию</button>
+        </div>
+        <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
+            <div class="mb-4">
+                <label class="block text-sm font-medium mb-1">Корпус</label>
+                <select wire:model.live="selectedBuildingId" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
+                    <option value="">Выберите корпус</option>
+                    @foreach ($buildings as $building)
+                        <option value="{{ $building->id }}">{{ $building->name }}</option>
                     @endforeach
-                @elseif ($selectedBuilding)
-                    <div class="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg text-gray-500 text-center">
-                        Нет аудиторий в этом корпусе
-                    </div>
-                @else
-                    <div class="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg text-gray-500 text-center">
-                        Выберите корпус
-                    </div>
-                @endif
+                </select>
             </div>
 
-            <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-                <h3 class="text-lg font-semibold mb-4">{{ $editingRoomId ? 'Редактировать аудиторию' : 'Новая аудитория' }}</h3>
+            @if ($selectedBuilding && $selectedBuilding->rooms->isNotEmpty())
+                @php $floors = $selectedBuilding->rooms->groupBy('floor')->sortKeys(); @endphp
+                @foreach ($floors as $floor => $floorRooms)
+                    <div class="mb-4">
+                        <h4 class="text-sm font-medium text-gray-500 mb-2">Этаж {{ $floor }}</h4>
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                            @foreach ($floorRooms as $room)
+                                <button wire:click="editRoom({{ $room->id }})" class="p-3 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-emerald-400 dark:hover:border-emerald-600 text-left transition">
+                                    <div class="font-medium">{{ $room->number }}</div>
+                                    <div class="text-xs text-gray-500">{{ $room->roomType?->short_name ?? $room->roomType?->name ?? '' }}</div>
+                                    <div class="text-xs text-gray-400">{{ $room->capacity }} мест</div>
+                                </button>
+                            @endforeach
+                        </div>
+                    </div>
+                @endforeach
+            @elseif ($selectedBuilding)
+                <div class="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg text-gray-500 text-center">
+                    Нет аудиторий в этом корпусе
+                </div>
+            @else
+                <div class="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg text-gray-500 text-center">
+                    Выберите корпус
+                </div>
+            @endif
+        </div>
+
+        @if ($showRoomForm)
+            @teleport('#detail-body')
+            <div class="rounded-xl border border-slate-200 bg-surface p-4">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="font-semibold">{{ $editingRoomId ? 'Редактировать аудиторию' : 'Новая аудитория' }}</h3>
+                    <button wire:click="cancelRoom" class="drawer__close">✕</button>
+                </div>
                 <form wire:submit="saveRoom" class="space-y-3">
                     <div>
                         <label class="block text-sm font-medium mb-1">Корпус <span class="text-red-500">*</span></label>
@@ -204,19 +218,19 @@
                         </div>
                         <div class="space-y-2">
                             @foreach ($teacherAssignments as $index => $ta)
-                                <div class="flex gap-2 items-center">
-                                    <select wire:model="teacherAssignments.{{ $index }}.teacher_id" class="flex-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1 text-sm">
+                                <div class="flex flex-wrap gap-2 items-center">
+                                    <select wire:model="teacherAssignments.{{ $index }}.teacher_id" class="flex-1 min-w-[140px] rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm">
                                         <option value="0">Выберите преподавателя</option>
                                         @foreach ($allTeachers as $teacher)
                                             <option value="{{ $teacher->id }}">{{ $teacher->last_name }} {{ $teacher->first_name }}</option>
                                         @endforeach
                                     </select>
-                                    <input type="number" wire:model="teacherAssignments.{{ $index }}.priority" min="0" class="w-16 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1 text-sm" placeholder="Приор.">
-                                    <label class="flex items-center gap-1 text-xs whitespace-nowrap">
+                                    <input type="number" wire:model="teacherAssignments.{{ $index }}.priority" min="0" class="w-20 shrink-0 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm" placeholder="Приор.">
+                                    <label class="flex items-center gap-1 text-xs shrink-0">
                                         <input type="checkbox" wire:model="teacherAssignments.{{ $index }}.is_personal" class="rounded border-gray-300">
                                         Личная
                                     </label>
-                                    <button type="button" wire:click="removeTeacherAssignment({{ $index }})" class="text-red-600 hover:text-red-800 text-sm">Удалить</button>
+                                    <button type="button" wire:click="removeTeacherAssignment({{ $index }})" class="text-red-600 hover:text-red-800 text-sm shrink-0">Удалить</button>
                                 </div>
                             @endforeach
                         </div>
@@ -232,6 +246,7 @@
                     </div>
                 </form>
             </div>
-        </div>
+            @endteleport
+        @endif
     @endif
 </div>

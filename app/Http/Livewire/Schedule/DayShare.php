@@ -20,9 +20,15 @@ class DayShare extends Component
 
     public string $date = '';
 
-    public array $scheduleData = [];
+    /*
+     * Данные расписания считаются на сервере при каждой отрисовке и не входят
+     * в состояние Livewire (иначе мегабайты пар гоняются через браузер при каждом клике).
+     */
+    protected array $scheduleData = [];
 
-    public array $practiceData = [];
+    protected array $practiceData = [];
+
+    protected bool $dataLoaded = false;
 
     public ?int $versionId = null;
 
@@ -39,6 +45,7 @@ class DayShare extends Component
 
     public function loadDay(): void
     {
+        $this->dataLoaded = true;
         $version = null;
         if ($this->versionId) {
             $version = ScheduleVersion::find($this->versionId);
@@ -114,7 +121,7 @@ class DayShare extends Component
 
     private function isNonWorkingDay(Carbon $date): bool
     {
-        if (Holiday::where('date', $date->toDateString())->exists()) {
+        if (Holiday::whereDate('date', $date->toDateString())->exists()) {
             return true;
         }
 
@@ -125,7 +132,13 @@ class DayShare extends Component
 
     public function render()
     {
+        if (! $this->dataLoaded) {
+            $this->loadDay();
+        }
+
         return view('livewire.schedule.day-share', [
+            'scheduleData' => $this->scheduleData,
+            'practiceData' => $this->practiceData,
             'department' => Department::find($this->departmentId),
             'date' => $this->date,
         ])->layout('components.layouts.public');

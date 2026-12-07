@@ -51,6 +51,7 @@
                         <th class="px-4 py-3 text-left font-medium text-gray-500">План (часы)</th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500">По семестрам</th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500">Проведено</th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500">Заполненность</th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500">Ставка</th>
                     </tr>
                 </thead>
@@ -64,6 +65,18 @@
                             <td class="px-4 py-3">{{ $data['planned_hours'] }}</td>
                             <td class="px-4 py-3">{{ $data['semester_hours'] }}</td>
                             <td class="px-4 py-3">{{ $data['conducted_lessons'] }}</td>
+                            <td class="px-4 py-3">
+                                @php
+                                    $pct = $data['load_percent'] ?? 0;
+                                    $barColor = $pct >= 100 ? 'bg-red-500' : ($pct >= 80 ? 'bg-emerald-500' : ($pct >= 50 ? 'bg-amber-500' : 'bg-gray-400'));
+                                @endphp
+                                <div class="flex items-center gap-2 min-w-[120px]">
+                                    <div class="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-2">
+                                        <div class="{{ $barColor }} h-2 rounded-full transition-all" style="width: {{ $pct }}%"></div>
+                                    </div>
+                                    <span class="text-xs text-gray-500 whitespace-nowrap">{{ $pct }}%</span>
+                                </div>
+                            </td>
                             <td class="px-4 py-3">{{ $data['rate'] }}</td>
                         </tr>
                     @empty
@@ -112,10 +125,10 @@
                                             @endif
                                         </div>
                                         <div class="mt-2 flex items-center gap-3 text-xs">
-                                            <span class="text-gray-500">План: <strong>{{ $item['planned'] }}</strong> ч.</span>
+                                            <span class="text-gray-500">План: <strong>{{ $item['planned'] ?? 'не назначен' }}</strong></span>
                                             <span class="text-emerald-600">Проведено: <strong>{{ $item['conducted'] }}</strong> ч.</span>
                                             <span class="{{ $item['remaining'] > 0 ? 'text-amber-600' : 'text-green-600' }}">
-                                                Осталось: <strong>{{ $item['remaining'] }}</strong> ч.
+                                                Осталось: <strong>{{ $item['remaining'] ?? '—' }}</strong> ч.
                                             </span>
                                         </div>
                                         <div class="mt-1.5 w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1.5">
@@ -152,10 +165,10 @@
                                             @endif
                                         </div>
                                         <div class="mt-2 flex items-center gap-3 text-xs">
-                                            <span class="text-gray-500">План: <strong>{{ $item['planned'] }}</strong> ч.</span>
+                                            <span class="text-gray-500">План: <strong>{{ $item['planned'] ?? 'не назначен' }}</strong></span>
                                             <span class="text-emerald-600">Проведено: <strong>{{ $item['conducted'] }}</strong> ч.</span>
                                             <span class="{{ $item['remaining'] > 0 ? 'text-amber-600' : 'text-green-600' }}">
-                                                Осталось: <strong>{{ $item['remaining'] }}</strong> ч.
+                                                Осталось: <strong>{{ $item['remaining'] ?? '—' }}</strong> ч.
                                             </span>
                                         </div>
                                         <div class="mt-1.5 w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1.5">

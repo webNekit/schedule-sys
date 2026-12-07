@@ -26,7 +26,7 @@ class Dashboard extends Component
             'disciplinesCount' => CurriculumDiscipline::count(),
             'schedulesCount' => ScheduleVersion::count(),
             'pendingConflicts' => ScheduleConflict::where('is_resolved', false)->count(),
-            'recentActivity' => ActivityLog::latest()->take(5)->get(),
+            'recentActivity' => ActivityLog::with('user')->latest()->take(5)->get(),
         ]);
     }
 }

@@ -84,7 +84,7 @@ class MonitoringHeatmap extends Component
                 // Проверка на практику (из уроков - если ВСЕ уроки в этот день являются практикой)
                 $isPracticeLessons = $count > 0 && $dayLessons->every(function ($l) {
                     $typeCode = $l->lessonType?->code ?? '';
-                    $name = $l->discipline?->name ?? '';
+                    $name = $l->discipline?->display_name ?? '';
 
                     return in_array($typeCode, ['practice', 'prod_practice', 'edu_practice'])
                         || preg_match('/практика/ui', $name);

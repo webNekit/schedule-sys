@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Services\Schedule\HoursTrackingService;
+use App\Services\Schedule\SchedulePublicationValidator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ScheduleVersion extends Model
 {
@@ -68,9 +70,33 @@ class ScheduleVersion extends Model
         return $this->hasMany(ScheduleConflict::class, 'version_id');
     }
 
-    public function publish(int $userId): void
+    public function publish(?int $userId): void
     {
         DB::transaction(function () use ($userId) {
+            self::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            $slots = $this->lessons()->where('status', '!=', 'cancelled')
+                ->whereNotNull('group_id')->get(['group_id', 'date'])
+                ->unique(fn ($lesson) => $lesson->group_id.'|'.$lesson->date->toDateString());
+            foreach ($slots as $slot) {
+                $overlap = HoursTracking::where('group_id', $slot->group_id)
+                    ->whereDate('date', $slot->date->toDateString())
+                    ->where('is_cancelled', false)
+                    ->where(fn ($query) => $query
+                        ->where(fn ($historical) => $historical->whereNull('schedule_lesson_id')->where('notes', 'like', 'Excel %'))
+                        ->orWhereHas('scheduleLesson.version', fn ($version) => $version->where('status', 'published')->where('id', '!=', $this->id)))
+                    ->exists();
+                $publishedLesson = ScheduleLesson::where('group_id', $slot->group_id)
+                    ->whereDate('date', $slot->date->toDateString())
+                    ->where('status', '!=', 'cancelled')
+                    ->whereHas('version', fn ($version) => $version->where('status', 'published')->where('id', '!=', $this->id))
+                    ->exists();
+                if ($overlap || $publishedLesson) {
+                    $groupName = Group::whereKey($slot->group_id)->value('name') ?? '#'.$slot->group_id;
+                    throw ValidationException::withMessages(['publish' => 'Публикация остановлена: у группы '.$groupName.' уже есть учтённые часы на '.$slot->date->format('d.m.Y').'. Проверьте историческое или опубликованное расписание, чтобы не списать часы дважды.']);
+                }
+            }
+            app(SchedulePublicationValidator::class)->validate($this);
+
             $this->update([
                 'status' => 'published',
                 'published_at' => now(),
@@ -90,10 +116,10 @@ class ScheduleVersion extends Model
                 'published_by' => null,
             ]);
 
-            // Удаляем все записи о выданных часах для этой версии
+            // Сохраняем историю учёта и исключаем её из активных сумм.
             HoursTracking::whereHas('scheduleLesson', function ($query) {
                 $query->where('version_id', $this->id);
-            })->delete();
+            })->where('is_cancelled', false)->update(['is_cancelled' => true, 'notes' => 'Версия возвращена в черновик']);
         });
     }
 
@@ -113,8 +139,18 @@ class ScheduleVersion extends Model
         }
     }
 
+    public function untrackedLessonCount(): int
+    {
+        return $this->lessons()->where('status', '!=', 'cancelled')
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('hours_tracking')
+                ->whereColumn('hours_tracking.schedule_lesson_id', 'schedule_lessons.id')
+                ->where('hours_tracking.is_cancelled', false))
+            ->count();
+    }
+
     public function untrackLesson(ScheduleLesson $lesson): void
     {
-        HoursTracking::where('schedule_lesson_id', $lesson->id)->delete();
+        HoursTracking::where('schedule_lesson_id', $lesson->id)->where('is_cancelled', false)
+            ->update(['is_cancelled' => true, 'notes' => 'Учёт занятия отменён']);
     }
 }

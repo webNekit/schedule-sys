@@ -46,14 +46,14 @@
             const sel = this.$refs.native;
             this.options = Array.from(sel.options)
                 .filter(o => o.value !== @js($noneVal))
-                .map(o => ({ id: o.value, label: o.textContent.trim() }));
+                .map(o => ({ id: o.value, label: o.textContent.trim(), search: (o.dataset.search || o.textContent).toLowerCase() }));
             this.value = sel.value;
             sel.addEventListener('change', () => { this.value = sel.value; });
         },
         get filtered() {
             if (!this.search) return this.options;
             const s = this.search.toLowerCase();
-            return this.options.filter(o => o.label.toLowerCase().includes(s) || String(o.id).toLowerCase().includes(s));
+            return this.options.filter(o => o.search.includes(s) || String(o.id).toLowerCase().includes(s));
         },
         get selectedLabel() {
             const v = String(this.value ?? '');
@@ -62,6 +62,8 @@
         },
         toggle() {
             this.open = !this.open;
+            // Список всегда под своим полем; если не помещается — докручиваем страницу, чтобы был виден целиком.
+            if (this.open) setTimeout(() => this.$refs.dd?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 120);
             if (this.open) this.$nextTick(() => { if (this.$refs.si) this.$refs.si.focus(); });
         },
         choose(val) {
@@ -87,7 +89,7 @@
     <select x-ref="native" wire:model.live="{{ $model }}" class="hidden" tabindex="-1" aria-hidden="true">
         <option value="{{ $noneValue }}">{{ $noneLabel }}</option>
         @foreach ($options as $opt)
-            <option value="{{ $opt[$optionValue] }}">{{ $opt[$optionLabel] }}</option>
+            <option value="{{ $opt[$optionValue] }}" data-search="{{ $opt['search'] ?? $opt[$optionLabel] }}">{{ $opt[$optionLabel] }}</option>
         @endforeach
     </select>
 
@@ -114,6 +116,7 @@
         x-transition:leave="transition ease-in duration-75"
         x-transition:leave-start="opacity-100"
         x-transition:leave-end="opacity-0"
+        x-ref="dd"
         class="absolute z-50 mt-1 w-full rounded-lg border shadow-xl overflow-hidden {{ $dropdown }}"
     >
         <div class="p-2 border-b {{ $sepColor }}">

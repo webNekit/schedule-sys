@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Support\SchoolCalendar;
+use App\Support\TeacherDayRules;
+use App\Traits\RecordsSettingsChanges;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -13,6 +16,11 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Teacher extends Model
 {
+    use RecordsSettingsChanges;
+
+    /** В журнал настроек — только поля графика, лимитов и пожеланий. */
+    protected array $auditAttributes = ['working_days', 'working_lesson_numbers', 'preferences', 'max_hours_per_week', 'max_lessons_per_day', 'has_methodical_day', 'methodical_day_of_week'];
+
     use SoftDeletes;
 
     protected $fillable = [
@@ -41,6 +49,7 @@ class Teacher extends Model
         'notes',
         'working_days',
         'working_lesson_numbers',
+        'preferences',
     ];
 
     protected function casts(): array
@@ -50,6 +59,7 @@ class Teacher extends Model
             'rate' => 'decimal:2',
             'working_days' => 'array',
             'working_lesson_numbers' => 'array',
+            'preferences' => 'array',
             'max_hours_per_week' => 'integer',
             'min_lessons_per_day' => 'integer',
             'max_lessons_per_day' => 'integer',
@@ -131,7 +141,7 @@ class Teacher extends Model
     public function isAvailableOn($date, $lessonNumber): bool
     {
         $parsedDate = $date instanceof Carbon ? $date : Carbon::parse($date);
-        $dayOfWeek = $parsedDate->dayOfWeekIso;
+        $dayOfWeek = SchoolCalendar::weekday($parsedDate);
 
         // 1. Проверка занятости на УЧЕБНОЙ практике (edu_practice)
         $isOnEduPractice = $this->conductedPractices()
@@ -156,42 +166,16 @@ class Teacher extends Model
             return false;
         }
 
-        // 2. Проверка рабочих дней преподавателя
-        if (is_array($this->working_days) && ! in_array($dayOfWeek, $this->working_days, true)) {
-            return false;
-        }
-
-        // 3. Проверка разрешенных пар (слотов) преподавателя
-        if (is_array($this->working_lesson_numbers) && count($this->working_lesson_numbers) > 0) {
-            if (isset($this->working_lesson_numbers[$dayOfWeek])) {
-                // Если структура ассоциативная по дням недели: ["1" => [3,4,5], "2" => [...]]
-                $allowedForDay = $this->working_lesson_numbers[$dayOfWeek];
-                if (is_array($allowedForDay) && ! in_array($lessonNumber, $allowedForDay, true)) {
-                    return false;
-                }
-            } else {
-                // Если структура плоская (один шаблон на все дни): [3,4,5,6]
-                $isAssociative = array_keys($this->working_lesson_numbers) !== range(0, count($this->working_lesson_numbers) - 1);
-
-                if (! $isAssociative && ! in_array($lessonNumber, $this->working_lesson_numbers, true)) {
-                    return false;
-                } elseif ($isAssociative && ! isset($this->working_lesson_numbers[$dayOfWeek])) {
-                    // Если массив ассоциативный, но для текущего дня нет настроек (выходной)
-                    return false;
-                }
-            }
-        }
-
-        // 4. Проверка методического дня
-        if ($this->has_methodical_day && $this->methodical_day_of_week === $dayOfWeek) {
+        // 2–4. Рабочие дни, пары и методический день
+        if (! $this->isScheduledToWork($dayOfWeek, (int) $lessonNumber)) {
             return false;
         }
 
         // 5. Проверка явных заявлений о недоступности (отгулы, больничные)
         $hasUnavailability = $this->unavailabilities()
             ->where('is_approved', true)
-            ->where('date_from', '<=', $parsedDate->format('Y-m-d'))
-            ->where('date_to', '>=', $parsedDate->format('Y-m-d'))
+            ->whereDate('date_from', '<=', $parsedDate->format('Y-m-d'))
+            ->whereDate('date_to', '>=', $parsedDate->format('Y-m-d'))
             ->get()
             ->contains(function (TeacherUnavailability $unavailability) use ($lessonNumber) {
                 if ($unavailability->all_day) {
@@ -223,10 +207,83 @@ class Teacher extends Model
         return true;
     }
 
+    /**
+     * Работает ли преподаватель по своему графику в этот день недели на этой паре: рабочие дни,
+     * разрешённые пары, методический день (без дат — без практик и заявлений о недоступности).
+     */
+    public function isScheduledToWork(int $dayOfWeek, int $lessonNumber): bool
+    {
+        // 2. Проверка рабочих дней преподавателя
+        if (is_array($this->working_days) && $this->working_days !== [] && ! in_array($dayOfWeek, array_map('intval', $this->working_days), true)) {
+            return false;
+        }
+
+        // 3. Проверка разрешенных пар (слотов) преподавателя
+        if (is_array($this->working_lesson_numbers) && count($this->working_lesson_numbers) > 0) {
+            if (isset($this->working_lesson_numbers[$dayOfWeek])) {
+                // Если структура ассоциативная по дням недели: ["1" => [3,4,5], "2" => [...]]
+                $allowedForDay = $this->working_lesson_numbers[$dayOfWeek];
+                if (is_array($allowedForDay) && ! in_array((int) $lessonNumber, array_map('intval', $allowedForDay), true)) {
+                    return false;
+                }
+            } else {
+                // Если структура плоская (один шаблон на все дни): [3,4,5,6]
+                $isAssociative = array_keys($this->working_lesson_numbers) !== range(0, count($this->working_lesson_numbers) - 1);
+
+                if (! $isAssociative && ! in_array($lessonNumber, $this->working_lesson_numbers, true)) {
+                    return false;
+                } elseif ($isAssociative && ! isset($this->working_lesson_numbers[$dayOfWeek])) {
+                    // Если массив ассоциативный, но для текущего дня нет настроек (выходной)
+                    return false;
+                }
+            }
+        }
+
+        // 4. Проверка методического дня
+        if ($this->has_methodical_day && $this->methodical_day_of_week === $dayOfWeek) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Штраф за пожелания преподавателя (0 — пожелание не нарушено): нежелательная пара или
+     * желательный свободный день. Вес 1–3 из карточки.
+     */
+    public function preferencePenalty(int $dayOfWeek, int $lessonNumber): int
+    {
+        $prefs = is_array($this->preferences) ? $this->preferences : [];
+        $weight = max(1, min(3, (int) ($prefs['weight'] ?? 2)));
+        $penalty = 0;
+        if (in_array($lessonNumber, array_map('intval', (array) ($prefs['avoid'][$dayOfWeek] ?? $prefs['avoid'][(string) $dayOfWeek] ?? [])), true)) {
+            $penalty += $weight;
+        }
+        if (! empty($prefs['free_day']) && (int) $prefs['free_day'] === $dayOfWeek) {
+            $penalty += $weight;
+        }
+
+        return $penalty;
+    }
+
     public function getBuildingForDate($date): ?Building
     {
-        $db = $this->dayBuildings()->where('date', $date)->first();
+        $db = $this->dayBuildings()->whereDate('date', $date)->first();
 
         return $db?->building;
+    }
+
+    /** Не больше пар в этот день недели: «Корпус по дням» или общий лимит карточки (по умолчанию 5). */
+    public function maxLessonsOn(int $dayOfWeek): int
+    {
+        $general = (int) ($this->max_lessons_per_day ?: 5);
+        $day = TeacherDayRules::maxPairs((int) $this->id, $dayOfWeek);
+
+        return $day ? min($general, $day) : $general;
+    }
+
+    public function auditLabel(): string
+    {
+        return 'Преподаватель '.($this->short_name ?: $this->last_name).': график, лимиты, пожелания';
     }
 }

@@ -81,20 +81,14 @@
 
     {{-- ===== Форма ===== --}}
     @if ($showForm)
-        <div class="fixed inset-0 bg-black/50 flex items-start justify-center z-50 overflow-y-auto py-8" wire:click.self="cancel">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-4xl mx-4">
-                <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-                    <div class="flex items-center gap-3">
-                        <h3 class="text-lg font-semibold">{{ $editingId ? 'Редактирование правила' : 'Новое правило' }}</h3>
-                        <a href="{{ asset('docs/custom-rules-guide.pdf') }}" target="_blank" rel="noopener"
-                            class="inline-flex items-center gap-1 text-sm text-emerald-600 dark:text-emerald-400 hover:underline">
-                            📄 Как составить правило?
-                        </a>
-                    </div>
-                    <button wire:click="cancel" class="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
-                </div>
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">{{ $editingId ? 'Редактирование правила' : 'Новое правило' }}</h3>
+            <button wire:click="cancel" class="drawer__close">✕</button>
+        </div>
 
-                <div class="p-6 space-y-5">
+                <div class="space-y-5">
                     {{-- Название / описание --}}
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
@@ -258,7 +252,7 @@
                     <button wire:click="cancel" class="px-4 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700">Отмена</button>
                     <button wire:click="save" class="px-4 py-2 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium">Сохранить</button>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 </div>

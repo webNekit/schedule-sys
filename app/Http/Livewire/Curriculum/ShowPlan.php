@@ -10,6 +10,7 @@ use App\Models\CurriculumPlan;
 use App\Models\CurriculumPractice;
 use App\Models\CurriculumSemester;
 use App\Models\ExamSchedule;
+use App\Models\HoursTracking;
 use App\Models\Room;
 use App\Models\Teacher;
 use App\Models\TeacherDiscipline;
@@ -37,6 +38,12 @@ class ShowPlan extends Component
     public int $activeSemesterInCourse = 1;
 
     public string $activeTab = 'plan';
+
+    /** Текущий курс группы, к которой привязан план (null — план без группы). */
+    public ?int $currentCourse = null;
+
+    /** Текущий семестр внутри курса (1 или 2) по датам учебного года. */
+    public int $currentSemesterInCourse = 1;
 
     public int $assignDisciplineId = 0;
 
@@ -76,6 +83,8 @@ class ShowPlan extends Component
 
     public ?int $practiceTeacherId = null;
 
+    public ?int $practiceDisciplineId = null;
+
     // ── Вкладка «Экзамены»: назначение точных дат ──────────────────────────
     public int $examTabCourse = 1;
 
@@ -95,13 +104,34 @@ class ShowPlan extends Component
             }
         }
 
-        $firstAvailableCourse = $this->availableCourses->first();
-        if ($firstAvailableCourse) {
-            $this->activeCourse = $firstAvailableCourse;
-            $this->activeSemesterInCourse = 1;
-            $this->courseFilter = $this->activeCourse;
-            $this->semesterFilter = $this->getFirstSemesterForCourse($this->activeCourse);
+        $this->resolveCurrentPosition();
+
+        $initialCourse = $this->currentCourse !== null && $this->availableCourses->contains($this->currentCourse)
+            ? $this->currentCourse
+            : $this->availableCourses->first();
+        if ($initialCourse) {
+            $this->setActiveCourse((int) $initialCourse);
+            $this->examTabCourse = (int) $initialCourse;
         }
+    }
+
+    public function boot(): void
+    {
+        if (isset($this->plan) && $this->plan->exists) {
+            $this->ensurePlanRelationsLoaded();
+        }
+    }
+
+    private function ensurePlanRelationsLoaded(): void
+    {
+        $this->plan->loadMissing([
+            'specialty',
+            'academicYear',
+            'disciplines.semesters.controlForm',
+            'disciplines.semesters.discipline',
+            'practices.teacher',
+            'practices.discipline',
+        ]);
     }
 
     public function loadPlanData(CurriculumPlan $plan): void
@@ -110,7 +140,9 @@ class ShowPlan extends Component
             'specialty',
             'academicYear',
             'disciplines.semesters.controlForm',
+            'disciplines.semesters.discipline',
             'practices.teacher',
+            'practices.discipline',
         ]);
         $this->editedPlanName = $this->plan->name;
     }
@@ -143,7 +175,7 @@ class ShowPlan extends Component
         $this->assignDisciplineName = $disciplineName;
         $this->showWorkloadModal = true;
 
-        $disciplines = $this->plan->disciplines()->find($disciplineId);
+        $disciplines = $this->plan->disciplines()->with('semesters')->find($disciplineId);
         $this->disciplineParallel = (bool) $disciplines?->is_parallel;
         $this->disciplineCategory = $disciplines?->category ?? 'general';
         $this->workloadState = [];
@@ -367,9 +399,39 @@ class ShowPlan extends Component
     public function setActiveCourse(int $course): void
     {
         $this->activeCourse = $course;
-        $this->activeSemesterInCourse = 1;
+        $this->activeSemesterInCourse = $course === $this->currentCourse ? $this->currentSemesterInCourse : 1;
         $this->courseFilter = $course;
-        $this->semesterFilter = $this->getFirstSemesterForCourse($course);
+        $this->semesterFilter = $this->getSemesterNumber($course, $this->activeSemesterInCourse);
+    }
+
+    /**
+     * Определяет текущий курс группы плана и текущий семестр по датам учебного года.
+     */
+    private function resolveCurrentPosition(): void
+    {
+        $today = now();
+        $group = $this->plan->group;
+        if ($group) {
+            $this->currentCourse = $group->calculateCourseForDate($today);
+        } elseif ($this->plan->course_number) {
+            $this->currentCourse = (int) $this->plan->course_number;
+        }
+
+        $academicYear = AcademicYear::where('date_start', '<=', $today->toDateString())
+            ->where('date_end', '>=', $today->toDateString())
+            ->first() ?? AcademicYear::where('is_current', true)->first();
+        $secondSemesterStart = $academicYear?->second_semester_start
+            ?? Carbon::create($academicYear?->year_end ?? $today->year, 1, 1);
+        $this->currentSemesterInCourse = $today->greaterThanOrEqualTo($secondSemesterStart) ? 2 : 1;
+
+        if ($this->currentCourse !== null) {
+            $hasSecondSemester = $this->plan->disciplines->flatMap->semesters
+                ->where('course_number', $this->currentCourse)
+                ->contains('semester_in_course', 2);
+            if (! $hasSecondSemester) {
+                $this->currentSemesterInCourse = 1;
+            }
+        }
     }
 
     public function setActiveSemester(int $semesterInCourse): void
@@ -431,6 +493,7 @@ class ShowPlan extends Component
         $this->selectedPracticeId = $practiceId;
         $practice = CurriculumPractice::find($practiceId);
         $this->practiceTeacherId = $practice?->teacher_id;
+        $this->practiceDisciplineId = $practice?->discipline_id;
         $this->showPracticeTeacherModal = true;
     }
 
@@ -438,10 +501,24 @@ class ShowPlan extends Component
     {
         $this->validate([
             'practiceTeacherId' => 'nullable|integer|exists:teachers,id',
+            'practiceDisciplineId' => 'nullable|integer',
         ]);
 
+        if ($this->practiceDisciplineId
+            && ! CurriculumDiscipline::where('curriculum_plan_id', $this->plan->id)
+                ->where('category', 'practice')
+                ->whereKey($this->practiceDisciplineId)
+                ->exists()) {
+            $this->addError('practiceDisciplineId', 'Дисциплина практики не принадлежит этому учебному плану.');
+
+            return;
+        }
+
         CurriculumPractice::where('id', $this->selectedPracticeId)
-            ->update(['teacher_id' => $this->practiceTeacherId]);
+            ->update([
+                'teacher_id' => $this->practiceTeacherId,
+                'discipline_id' => $this->practiceDisciplineId,
+            ]);
 
         $this->showPracticeTeacherModal = false;
         $this->loadPlanData($this->plan);
@@ -512,7 +589,7 @@ class ShowPlan extends Component
                     'semester_id' => $sem->id,
                     'course' => $sem->course_number,
                     'semester' => $sem->semester_number,
-                    'discipline_name' => ($discipline->code ? $discipline->code.' ' : '').$discipline->name,
+                    'discipline_name' => $discipline->display_name,
                     'is_module' => $isModuleExam,
                     'exam_date' => $this->examDates[$sem->id] ?? $sched?->exam_date?->format('Y-m-d') ?? '',
                     'room_id' => $this->examRooms[$sem->id] ?? $sched?->room_id ?? '',
@@ -644,7 +721,7 @@ class ShowPlan extends Component
                 ->first();
 
             if ($clash) {
-                $name = $clash->curriculumSemester?->discipline?->name ?? 'другая дисциплина';
+                $name = $clash->curriculumSemester?->discipline?->display_name ?? 'другая дисциплина';
                 session()->flash('error', "На {$date} уже назначен экзамен: «{$name}». Выберите другой день.");
 
                 return;
@@ -825,13 +902,32 @@ class ShowPlan extends Component
         ];
     }
 
+    private function assignedGroupIds(): array
+    {
+        $ids = $this->plan->groupAssignments()->where('is_active', true)->pluck('group_id')->toArray();
+        if ($this->plan->group_id) {
+            $ids[] = $this->plan->group_id;
+        }
+
+        return array_values(array_unique(array_filter($ids)));
+    }
+
     #[Computed]
     public function teacherWorkloadSummary(): Collection
     {
-        return Teacher::whereHas('disciplines', fn ($q) => $q->where('academic_year_id', $this->plan->academic_year_id))
+        $groupIds = $this->assignedGroupIds();
+        if (empty($groupIds)) {
+            return collect();
+        }
+
+        return Teacher::whereHas('disciplines', fn ($q) => $q->whereIn('group_id', $groupIds)
+            ->where('academic_year_id', $this->plan->academic_year_id)
+            ->whereHas('discipline', fn ($dq) => $dq->where('curriculum_plan_id', $this->plan->id)))
             ->with([
                 'position',
-                'disciplines' => fn ($q) => $q->where('academic_year_id', $this->plan->academic_year_id)
+                'disciplines' => fn ($q) => $q->whereIn('group_id', $groupIds)
+                    ->where('academic_year_id', $this->plan->academic_year_id)
+                    ->whereHas('discipline', fn ($dq) => $dq->where('curriculum_plan_id', $this->plan->id))
                     ->with([
                         'semesters' => fn ($sq) => $sq->whereHas('curriculumSemester.discipline', fn ($dq) => $dq->where('curriculum_plan_id', $this->plan->id)),
                         'discipline',
@@ -839,6 +935,89 @@ class ShowPlan extends Component
             ])
             ->orderBy('last_name')
             ->get();
+    }
+
+    #[Computed]
+    public function teacherWorkloadContactHours(): array
+    {
+        $result = [];
+        $groupIds = $this->assignedGroupIds();
+        if (empty($groupIds)) {
+            return [];
+        }
+
+        $teachers = Teacher::where(fn ($query) => $query->whereHas('disciplines', fn ($q) => $q->whereIn('group_id', $groupIds)
+            ->where('academic_year_id', $this->plan->academic_year_id)
+            ->whereHas('discipline', fn ($dq) => $dq->where('curriculum_plan_id', $this->plan->id)))
+            ->orWhereIn('id', HoursTracking::whereIn('group_id', $groupIds)
+                ->whereIn('discipline_id', CurriculumDiscipline::where('curriculum_plan_id', $this->plan->id)->select('id'))
+                ->where('academic_year_id', $this->plan->academic_year_id)
+                ->where('is_cancelled', false)
+                ->select('teacher_id')))
+            ->with([
+                'position',
+                'disciplines' => fn ($q) => $q->whereIn('group_id', $groupIds)
+                    ->where('academic_year_id', $this->plan->academic_year_id)
+                    ->whereHas('discipline', fn ($dq) => $dq->where('curriculum_plan_id', $this->plan->id))
+                    ->with([
+                        'semesters' => fn ($sq) => $sq->with('curriculumSemester.discipline')
+                            ->whereHas('curriculumSemester.discipline', fn ($dq) => $dq->where('curriculum_plan_id', $this->plan->id)),
+                        'discipline',
+                    ]),
+            ])
+            ->orderBy('last_name')
+            ->get();
+
+        // Проведено — часы опубликованных расписаний (учёт часов, HoursTracking) до сегодняшнего
+        // дня, по дисциплинам этого плана у его групп. Пересчитывается при публикации версии,
+        // при замене / отмене пары в опубликованном расписании и при возврате в черновик.
+        $conducted = HoursTracking::query()
+            ->whereIn('teacher_id', $teachers->pluck('id'))
+            ->whereIn('group_id', $groupIds)
+            ->whereIn('discipline_id', CurriculumDiscipline::where('curriculum_plan_id', $this->plan->id)->select('id'))
+            ->where('academic_year_id', $this->plan->academic_year_id)
+            ->where('is_cancelled', false)
+            ->selectRaw('teacher_id, COALESCE(SUM(hours_conducted), 0) as total')
+            ->groupBy('teacher_id')
+            ->pluck('total', 'teacher_id');
+
+        foreach ($teachers as $teacher) {
+            $totalPlanned = 0;
+            $totalConducted = (int) round((float) ($conducted[$teacher->id] ?? 0));
+            $disciplineNames = [];
+
+            foreach ($teacher->disciplines as $td) {
+                foreach ($td->semesters as $tds) {
+                    $semester = $tds->curriculumSemester;
+                    if (! $semester || $semester->discipline?->curriculum_plan_id !== $this->plan->id) {
+                        continue;
+                    }
+
+                    $contactHours = ($semester->hours_lecture ?? 0)
+                        + ($semester->hours_practice ?? 0)
+                        + ($semester->hours_lab ?? 0)
+                        + ($semester->hours_consultation ?? 0);
+
+                    $totalPlanned += $contactHours;
+
+                    if ($td->discipline) {
+                        $disciplineNames[] = $td->discipline->display_name;
+                    }
+                }
+            }
+
+            $disciplineNames = array_unique($disciplineNames);
+
+            $result[$teacher->id] = [
+                'name' => $teacher->full_name,
+                'position' => $teacher->position?->name,
+                'planned' => $totalPlanned,
+                'conducted' => $totalConducted,
+                'disciplines' => $disciplineNames,
+            ];
+        }
+
+        return $result;
     }
 
     #[Computed]
@@ -876,7 +1055,7 @@ class ShowPlan extends Component
                     'hours_practice' => $semester->hours_practice,
                     'hours_lab' => $semester->hours_lab,
                     'hours_self_study' => $semester->hours_self_study,
-                    'discipline_name' => $semester->discipline->name,
+                    'discipline_name' => $semester->discipline->display_name,
                 ];
             })->values()->toArray();
         }
@@ -912,6 +1091,7 @@ class ShowPlan extends Component
     #[Layout('components.layouts.app')]
     public function render()
     {
+        $this->ensurePlanRelationsLoaded();
         $semesters = $this->plan->disciplines->flatMap->semesters;
 
         if ($this->courseFilter) {

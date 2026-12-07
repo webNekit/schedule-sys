@@ -4,6 +4,11 @@
             {{ session('message') }}
         </div>
     @endif
+    @if (session('error'))
+        <div class="p-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg text-sm text-red-700 dark:text-red-300">
+            {{ session('error') }}
+        </div>
+    @endif
 
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -143,25 +148,13 @@
 
     {{-- Export Date Picker Modal --}}
     @if($showExportModal)
-        <div
-            class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-            wire:click.self="closeExportModal"
-        >
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden">
-
-                {{-- Modal Header --}}
-                <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-indigo-50 dark:bg-indigo-900/30">
-                    <div>
-                        <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Экспорт расписания</h3>
-                        @if($this->exportVersion)
-                            <p class="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-                                {{ $this->exportVersion->name }}
-                                &nbsp;·&nbsp;
-                                {{ $this->exportVersion->date_from?->format('d.m.Y') }} — {{ $this->exportVersion->date_to?->format('d.m.Y') }}
-                            </p>
-                        @endif
-                    </div>
-                    <button wire:click="closeExportModal" class="p-2 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Экспорт расписания</h3>
+            <button wire:click="closeExportModal" class="drawer__close">✕</button>
+        </div>
+<button wire:click="closeExportModal" class="p-2 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                     </button>
                 </div>
@@ -222,7 +215,7 @@
                         Закрыть
                     </button>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 </div>

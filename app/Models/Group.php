@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Support\SchoolCalendar;
+use App\Traits\RecordsSettingsChanges;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -16,6 +18,11 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Group extends Model
 {
+    use RecordsSettingsChanges;
+
+    /** В журнал настроек — только смена, дни и пары группы. */
+    protected array $auditAttributes = ['shift', 'students_count', 'working_days', 'lesson_numbers'];
+
     use HasFactory, SoftDeletes;
 
     protected $fillable = [
@@ -33,11 +40,15 @@ class Group extends Model
         'graduation_date',
         'notes',
         'is_active',
+        'working_days',
+        'lesson_numbers',
     ];
 
     protected function casts(): array
     {
         return [
+            'working_days' => 'array',
+            'lesson_numbers' => 'array',
             'is_active' => 'boolean',
             'current_course' => 'integer',
             'students_count' => 'integer',
@@ -104,23 +115,73 @@ class Group extends Model
     public function getCurriculumAssignmentForDate(?Carbon $date = null): ?GroupCurriculumAssignment
     {
         $date = $date ?? Carbon::now();
-
+        if ($this->willGraduateAtDate($date)) {
+            return null;
+        }
         $academicYear = AcademicYear::where('date_start', '<=', $date->toDateString())
             ->where('date_end', '>=', $date->toDateString())
             ->first() ?? AcademicYear::where('is_current', true)->first();
-
+        $courseAtDate = $this->calculateCourseForDate($date);
         if ($academicYear) {
-            $assignment = $this->curriculumAssignments()
-                ->where('academic_year_id', $academicYear->id)
-                ->where('is_active', true)
-                ->first();
-
+            $assignment = $this->curriculumAssignments()->with('curriculumPlan')->where('academic_year_id', $academicYear->id)->where('course_number', $courseAtDate)->where('is_active', true)->first();
             if ($assignment) {
                 return $assignment;
             }
+            $assignment = $this->curriculumAssignments()->with('curriculumPlan')->where('academic_year_id', $academicYear->id)->where('is_active', true)->first();
+            if ($assignment) {
+                return $assignment;
+            }
+            $plan = CurriculumPlan::where('specialty_id', $this->specialty_id)->where('academic_year_id', $academicYear->id)->where(function ($q) use ($courseAtDate) {
+                $q->where('course_number', $courseAtDate)->orWhereNull('course_number');
+            })->where(function ($q) {
+                $q->where('group_id', $this->id)->orWhereNull('group_id');
+            })->where('is_active', true)->orderByRaw('CASE WHEN group_id = ? THEN 0 ELSE 1 END', [$this->id])->first();
+            if ($plan) {
+                $assignment = new GroupCurriculumAssignment([
+                    'group_id' => $this->id,
+                    'curriculum_plan_id' => $plan->id,
+                    'academic_year_id' => $academicYear->id,
+                    'course_number' => $courseAtDate,
+                    'is_active' => true,
+                ]);
+                $assignment->setRelation('curriculumPlan', $plan);
+
+                return $assignment;
+            }
+        }
+        $assignment = $this->curriculumAssignments()->with('curriculumPlan')->where('course_number', $courseAtDate)->where('is_active', true)->first();
+        if ($assignment) {
+            return $assignment;
         }
 
-        return $this->curriculumAssignments()->where('is_active', true)->first();
+        return $this->curriculumAssignments()->with('curriculumPlan')->where('is_active', true)->first();
+    }
+
+    public function getCurriculumPlanForDate(?Carbon $date = null): ?CurriculumPlan
+    {
+        return $this->getCurriculumAssignmentForDate($date)?->curriculumPlan;
+    }
+
+    public function calculateCourseForDate(Carbon $date): int
+    {
+        if (! $this->enrollment_date) {
+            return $this->current_course;
+        }
+        $enrollmentYear = (int) Carbon::parse($this->enrollment_date)->format('Y');
+        $yearStart = AcademicYear::where('date_start', '<=', $date->toDateString())->where('date_end', '>=', $date->toDateString())->first()?->year_start
+            ?? AcademicYear::where('is_current', true)->first()?->year_start
+            ?? (int) $date->format('Y');
+        $course = $yearStart - $enrollmentYear + 1;
+
+        return max(1, $course);
+    }
+
+    public function willGraduateAtDate(Carbon $date): bool
+    {
+        $course = $this->calculateCourseForDate($date);
+        $maxCourses = $this->relationLoaded('specialty') ? ($this->specialty?->max_courses ?? 4) : (Specialty::where('id', $this->specialty_id)->value('max_courses') ?? 4);
+
+        return $course > $maxCourses;
     }
 
     public function dayBuildings(): HasMany
@@ -184,20 +245,24 @@ class Group extends Model
     {
         $date = $date ?? Carbon::now();
 
-        // Пытаемся найти учебный год, который охватывает данную дату.
-        // Если привязанный к группе год не подходит, ищем в базе текущий или подходящий по датам.
-        $academicYear = $this->academicYear;
+        $academicYear = $this->relationLoaded('academicYear') ? $this->academicYear : null;
+        if (! $academicYear && $this->academic_year_id) {
+            $academicYear = AcademicYear::find($this->academic_year_id);
+        }
         if (! $academicYear || $date->lessThan(Carbon::parse($academicYear->date_start)) || $date->greaterThan(Carbon::parse($academicYear->date_end))) {
             $academicYear = AcademicYear::where('date_start', '<=', $date->toDateString())
                 ->where('date_end', '>=', $date->toDateString())
-                ->first() ?? AcademicYear::where('is_current', true)->first() ?? $this->academicYear;
+                ->first() ?? AcademicYear::where('is_current', true)->first() ?? $academicYear;
         }
 
         $yearStart = $academicYear?->date_start
             ? Carbon::parse($academicYear->date_start)
             : Carbon::createFromDate($date->year, 9, 1);
 
-        $isFirstSemester = $date->lessThan($yearStart->copy()->addMonths(6));
+        $secondSemesterStart = $academicYear?->second_semester_start
+            ? Carbon::parse($academicYear->second_semester_start)->startOfDay()
+            : $yearStart->copy()->addMonths(6)->startOfDay();
+        $isFirstSemester = $date->lessThan($secondSemesterStart);
 
         return $isFirstSemester
             ? $this->current_course * 2 - 1
@@ -206,6 +271,10 @@ class Group extends Model
 
     public function getWorkingDays(): array
     {
+        // Свои дни группы (карточка группы) — важнее настроек курса.
+        if (is_array($this->working_days) && $this->working_days !== []) {
+            return array_values(array_map('intval', $this->working_days));
+        }
         $key = $this->current_course <= 2 ? 'working_days_course_1_2' : 'working_days_course_3_4';
         $setting = SystemSetting::where('key', $key)->first();
 
@@ -222,6 +291,10 @@ class Group extends Model
 
     public function getAllowedLessonNumbers(): array
     {
+        // Свои пары группы по дням (карточка группы) — важнее настроек курса.
+        if (is_array($this->lesson_numbers) && $this->lesson_numbers !== []) {
+            return array_map(fn ($pairs) => array_values(array_map('intval', (array) $pairs)), $this->lesson_numbers);
+        }
         $key = 'lesson_numbers_course_'.$this->current_course;
         $setting = SystemSetting::where('key', $key)->first();
 
@@ -268,7 +341,7 @@ class Group extends Model
     protected static function booted(): void
     {
         static::saving(function (Group $group) {
-            $maxCourses = $group->specialty?->max_courses ?? 4;
+            $maxCourses = $group->relationLoaded('specialty') ? ($group->specialty?->max_courses ?? 4) : (Specialty::where('id', $group->specialty_id)->value('max_courses') ?? 4);
 
             if ($group->current_course > $maxCourses) {
                 // Курс превысил максимум для специальности — группа выпущена.
@@ -294,9 +367,7 @@ class Group extends Model
 
     public function graduate(): void
     {
-        // Выпуск означает завершение последнего курса: уводим курс за максимум,
-        // чтобы статус «graduated» был согласован и не сбрасывался хуком saving.
-        $maxCourses = $this->specialty?->max_courses ?? 4;
+        $maxCourses = $this->relationLoaded('specialty') ? ($this->specialty?->max_courses ?? 4) : (Specialty::where('id', $this->specialty_id)->value('max_courses') ?? 4);
         if ($this->current_course <= $maxCourses) {
             $this->current_course = $maxCourses + 1;
         }
@@ -310,7 +381,7 @@ class Group extends Model
     public function isAvailableOn($date, $lessonNumber): bool
     {
         $parsedDate = $date instanceof Carbon ? $date : Carbon::parse($date);
-        $dayOfWeek = $parsedDate->dayOfWeekIso;
+        $dayOfWeek = SchoolCalendar::weekday($parsedDate);
 
         // 1. Проверка разрешенных пар для данного дня (из настроек системы)
         $allowedNumbers = $this->getAllowedLessonNumbersForDay($dayOfWeek);
@@ -363,5 +434,10 @@ class Group extends Model
         }
 
         return null;
+    }
+
+    public function auditLabel(): string
+    {
+        return 'Группа '.$this->name.': смена, студенты, дни и пары';
     }
 }

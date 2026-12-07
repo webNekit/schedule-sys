@@ -122,9 +122,11 @@ class HoursTrackingService
             $q->where('teacher_id', $teacher->id)
                 ->where('discipline_id', $disciplineId)
                 ->where(fn ($sq) => $sq->where('group_id', $groupId)->orWhereNull('group_id'));
-        })->whereHas('curriculumSemester', function ($q) use ($semesterNum) {
-            $q->where('semester_number', $semesterNum);
-        })->where('is_active', true)
+        })->whereHas('curriculumSemester', function ($q) use ($semesterNum, $disciplineId) {
+            $q->where('semester_number', $semesterNum)->where('discipline_id', $disciplineId);
+        })->where(fn ($query) => $query->where('group_id', $groupId)->orWhereNull('group_id'))
+            ->where('is_active', true)
+            ->orderByRaw('group_id IS NULL')
             ->first();
     }
 
@@ -155,7 +157,7 @@ class HoursTrackingService
             $q->select('id')
                 ->from('schedule_lessons')
                 ->where('version_id', $version->id);
-        })->delete();
+        })->where('is_cancelled', false)->update(['is_cancelled' => true, 'notes' => 'Пересчёт расписания']);
 
         $lessons = ScheduleLesson::where('version_id', $version->id)
             ->where('status', '!=', 'cancelled')
@@ -273,12 +275,171 @@ class HoursTrackingService
                     'group_id' => $group->id,
                     'group_name' => $group->name,
                     'discipline_id' => $discipline->id,
-                    'discipline_name' => $discipline->name,
+                    'discipline_name' => $discipline->display_name,
                     'remaining_hours' => $remaining,
                 ];
             }
         }
 
         return $report;
+    }
+
+    /**
+     * Получает алерты дефицита часов для департамента.
+     * Алерты генерируются когда остаток часов превышает порог.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getDeficitAlerts(int $departmentId, int $threshold = 10): array
+    {
+        $groups = Group::where('department_id', $departmentId)
+            ->where('is_active', true)
+            ->get();
+
+        $alerts = [];
+
+        foreach ($groups as $group) {
+            $disciplines = $group->curriculumPlans()
+                ->with('disciplines.semesters')
+                ->get()
+                ->flatMap(fn ($plan) => $plan->disciplines);
+
+            foreach ($disciplines as $discipline) {
+                $remaining = $this->getRemainingHours($group, $discipline);
+
+                if ($remaining > $threshold) {
+                    $alerts[] = [
+                        'id' => "{$group->id}_{$discipline->id}",
+                        'group_id' => $group->id,
+                        'group_name' => $group->name,
+                        'discipline_id' => $discipline->id,
+                        'discipline_name' => $discipline->display_name,
+                        'remaining_hours' => $remaining,
+                        'severity' => $remaining > ($threshold * 2) ? 'critical' : 'warning',
+                        'message' => "Нехватка {$remaining} часов по дисциплине «{$discipline->display_name}» (группа {$group->name})",
+                    ];
+                }
+            }
+        }
+
+        // Сортируем по убыванию нехватки
+        usort($alerts, fn ($a, $b) => $b['remaining_hours'] <=> $a['remaining_hours']);
+
+        return $alerts;
+    }
+
+    /**
+     * Получает сводку дефицита часов по департаменту.
+     *
+     * @return array<string, mixed>
+     */
+    public function getDeficitSummary(int $departmentId): array
+    {
+        $alerts = $this->getDeficitAlerts($departmentId);
+
+        $totalDeficit = collect($alerts)->sum('remaining_hours');
+        $criticalCount = collect($alerts)->where('severity', 'critical')->count();
+        $warningCount = collect($alerts)->where('severity', 'warning')->count();
+
+        return [
+            'total_alerts' => count($alerts),
+            'total_deficit_hours' => $totalDeficit,
+            'critical_count' => $criticalCount,
+            'warning_count' => $warningCount,
+            'alerts' => $alerts,
+        ];
+    }
+
+    /**
+     * Получает дефицит часов для конкретной группы.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getGroupDeficit(int $groupId, int $threshold = 5): array
+    {
+        $group = Group::find($groupId);
+        if (! $group) {
+            return [];
+        }
+
+        $disciplines = $group->curriculumPlans()
+            ->with('disciplines.semesters')
+            ->get()
+            ->flatMap(fn ($plan) => $plan->disciplines);
+
+        $deficit = [];
+
+        foreach ($disciplines as $discipline) {
+            $remaining = $this->getRemainingHours($group, $discipline);
+
+            if ($remaining > $threshold) {
+                $deficit[] = [
+                    'discipline_id' => $discipline->id,
+                    'discipline_name' => $discipline->display_name,
+                    'remaining_hours' => $remaining,
+                    'severity' => $remaining > ($threshold * 3) ? 'critical' : ($remaining > ($threshold * 2) ? 'warning' : 'info'),
+                ];
+            }
+        }
+
+        usort($deficit, fn ($a, $b) => $b['remaining_hours'] <=> $a['remaining_hours']);
+
+        return $deficit;
+    }
+
+    /**
+     * Проверяет, есть ли критический дефицит часов у группы.
+     */
+    public function hasCriticalDeficit(int $groupId, int $threshold = 20): bool
+    {
+        $alerts = $this->getGroupDeficit($groupId, $threshold);
+
+        return collect($alerts)->where('severity', 'critical')->isNotEmpty();
+    }
+
+    /**
+     * Рассчитывает процент выполнения программы по группе.
+     */
+    public function getProgramCompletionPercent(int $groupId): float
+    {
+        $group = Group::find($groupId);
+        if (! $group) {
+            return 0.0;
+        }
+
+        $disciplines = $group->curriculumPlans()
+            ->with('disciplines.semesters')
+            ->get()
+            ->flatMap(fn ($plan) => $plan->disciplines);
+
+        if ($disciplines->isEmpty()) {
+            return 0.0;
+        }
+
+        $totalPlanned = 0;
+        $totalCompleted = 0;
+
+        foreach ($disciplines as $discipline) {
+            $currentSemesterNum = $group->getCurrentSemester();
+            $totalHours = CurriculumSemester::where('discipline_id', $discipline->id)
+                ->where('semester_number', $currentSemesterNum)
+                ->sum('hours_total');
+
+            $conducted = HoursTracking::where('group_id', $groupId)
+                ->where('discipline_id', $discipline->id)
+                ->where('semester_id', function ($q) use ($discipline, $currentSemesterNum) {
+                    $q->select('id')->from('curriculum_semesters')
+                        ->where('discipline_id', $discipline->id)
+                        ->where('semester_number', $currentSemesterNum);
+                })
+                ->where('is_cancelled', false)
+                ->where('counts_for_group', true)
+                ->sum('hours_conducted');
+
+            $totalPlanned += $totalHours;
+            $totalCompleted += $conducted;
+        }
+
+        return $totalPlanned > 0 ? round(($totalCompleted / $totalPlanned) * 100, 2) : 0.0;
     }
 }

@@ -44,7 +44,7 @@
                     class="rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 px-4 py-2 text-sm text-gray-900 dark:text-gray-200 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none transition-colors">
                     <option value="">Все отделения</option>
                     @foreach($departments as $dept)
-                        <option value="{{ $dept->id }}">{{ $dept->short_name }}</option>
+                        <option value="{{ $dept->id }}">{{ $dept->short_name ?: $dept->name }}</option>
                     @endforeach
                 </select>
                 <select wire:model.live="statusFilter"
@@ -62,8 +62,8 @@
             </div>
         </div>
 
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm">
+        <div class="overflow-x-auto" x-data="{ openId: null }">
+            <table class="w-full text-sm min-w-[900px]">
                 <thead>
                     <tr class="border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
                         <th class="text-left px-6 py-3 font-medium text-gray-500 dark:text-gray-400">ФИО</th>
@@ -72,6 +72,7 @@
                         <th class="text-center px-6 py-3 font-medium text-gray-500 dark:text-gray-400">Ставка</th>
                         <th class="text-left px-6 py-3 font-medium text-gray-500 dark:text-gray-400">Контакты</th>
                         <th class="text-center px-6 py-3 font-medium text-gray-500 dark:text-gray-400">Статус</th>
+                        <th class="text-center px-6 py-3 font-medium text-gray-500 dark:text-gray-400">Нагрузка</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
@@ -92,7 +93,7 @@
                                 </div>
                             </td>
                             <td class="px-6 py-4 text-gray-700 dark:text-gray-300">
-                                {{ $teacher->department?->short_name ?? '—' }}</td>
+                                {{ $teacher->department?->short_name ?: ($teacher->department?->name ?? '—') }}</td>
                             <td class="px-6 py-4 text-gray-700 dark:text-gray-300">{{ $teacher->position?->name ?? '—' }}
                             </td>
                             <td class="px-6 py-4 text-center text-gray-700 dark:text-gray-300">
@@ -122,10 +123,16 @@
                                     </span>
                                 @endif
                             </td>
+                            <td class="px-6 py-4 text-center" onclick="event.stopPropagation()">
+                                <button wire:click="showDisciplines({{ $teacher->id }})" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-brand-500 text-white text-xs font-semibold hover:bg-brand-600 shadow-sm">
+                                    Дисциплины
+                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                                </button>
+                            </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="px-6 py-12 text-center">
+                            <td colspan="7" class="px-6 py-12 text-center">
                                 <p class="text-gray-400 dark:text-gray-500">Преподаватели не найдены</p>
                             </td>
                         </tr>
@@ -141,15 +148,53 @@
         @endif
     </div>
 
+    @if($detailTeacherId)
+        @teleport('#detail-body')
+            <div class="rounded-xl border border-slate-200 bg-surface p-4">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="font-semibold">Нагрузка — {{ $teachers->firstWhere('id', $detailTeacherId)?->full_name ?? \App\Models\Teacher::find($detailTeacherId)?->full_name ?? 'Преподаватель' }}</h3>
+                    <button wire:click="closeDisciplines" class="drawer__close">✕</button>
+                </div>
+                @forelse($groupsByTeacher[$detailTeacherId] ?? collect() as $g)
+                    <div class="mb-3 border border-slate-200 rounded-lg overflow-hidden">
+                        <div class="bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-ink">{{ $g->name }}</div>
+                        <table class="w-full text-xs">
+                            <thead>
+                                <tr class="bg-slate-50 dark:bg-slate-800/50">
+                                    <th class="text-left px-3 py-1.5 font-semibold text-slate-500">Дисциплина</th>
+                                    <th class="text-center px-2 py-1.5 font-semibold text-slate-500">1 полугодие<br><span class="font-normal text-[10px]">всего / осталось</span></th>
+                                    <th class="text-center px-2 py-1.5 font-semibold text-slate-500">2 полугодие<br><span class="font-normal text-[10px]">всего / осталось</span></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($disciplinesByTeacherGroup[$detailTeacherId][$g->id] ?? [] as $d)
+                                    <tr class="border-t border-slate-100">
+                                        <td class="px-3 py-1.5 text-slate-700">{{ $d['name'] }}</td>
+                                        <td class="px-2 py-1.5 text-center"><span class="font-mono font-semibold text-ink">{{ $d['s1']['total'] }}</span> / <span class="{{ $d['s1']['remaining'] > 0 ? 'text-amber-600' : 'text-emerald-600' }}">{{ $d['s1']['remaining'] }}</span></td>
+                                        <td class="px-2 py-1.5 text-center"><span class="font-mono font-semibold text-ink">{{ $d['s2']['total'] }}</span> / <span class="{{ $d['s2']['remaining'] > 0 ? 'text-amber-600' : 'text-emerald-600' }}">{{ $d['s2']['remaining'] }}</span></td>
+                                    </tr>
+                                @empty
+                                    <tr><td colspan="3" class="px-3 py-2 text-center text-slate-400">Нет дисциплин</td></tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                @empty
+                    <div class="py-4 text-center text-slate-400 text-xs">Нет групп</div>
+                @endforelse
+            </div>
+        @endteleport
+    @endif
+
     {{-- Модальное окно импорта --}}
     @if ($showImportModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" wire:click.self="closeImportModal">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-                <div class="p-5 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
-                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Импорт преподавателей</h3>
-                    <button wire:click="closeImportModal" class="text-gray-400 hover:text-gray-600">✕</button>
-                </div>
-                <div class="p-6 space-y-6">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Импорт преподавателей</h3>
+            <button wire:click="closeImportModal" class="drawer__close">✕</button>
+        </div>
+<div class="space-y-6">
                     <div class="text-sm text-gray-600 dark:text-gray-400 space-y-2">
                         <p>Для корректного импорта преподавателей, пожалуйста, используйте наш стандартный шаблон.</p>
                         <p>Заполните данные: ФИО, отделение, должность и ставку. Система автоматически создаст новые записи или обновит существующие.</p>
@@ -185,20 +230,20 @@
                         </button>
                     </div>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 
     {{-- Модальное окно создания --}}
     @if($showCreateModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
-            wire:click.self="$set('showCreateModal', false)">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-                <div class="p-6 border-b border-gray-200 dark:border-gray-700">
-                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Новый преподаватель</h3>
-                </div>
-                <form wire:submit="saveTeacher" class="p-6 space-y-4">
-                    <div class="grid grid-cols-3 gap-3">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Новый преподаватель</h3>
+            <button wire:click="$set('showCreateModal', false)" class="drawer__close">✕</button>
+        </div>
+<form wire:submit="saveTeacher" class="space-y-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Фамилия <span class="text-red-500">*</span></label>
                             <input type="text" wire:model="newLastName"
@@ -220,7 +265,7 @@
                             <p class="text-xs text-gray-400 mt-1">Необязательное поле</p>
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Отделение</label>
                             <select wire:model="newDepartmentId"
@@ -244,7 +289,7 @@
                             <p class="text-xs text-gray-400 mt-1">Выберите из списка</p>
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Тип занятости</label>
                             <select wire:model="newEmploymentType"
@@ -263,7 +308,7 @@
                             @error('newRate') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Email</label>
                             <input type="email" wire:model="newEmail"
@@ -288,7 +333,7 @@
                             class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm transition">Создать</button>
                     </div>
                 </form>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 </div>

@@ -16,6 +16,9 @@ readonly class GenerationResult
         public string $message = '',
         public ?ScheduleVersion $version = null,
         public array $warnings = [],
+        public int $qualityScore = 0,
+        public array $compromises = [],
+        public ?int $seed = null,
     ) {}
 
     public static function success(
@@ -25,6 +28,9 @@ readonly class GenerationResult
         string $message = 'Schedule generated successfully.',
         ?ScheduleVersion $version = null,
         array $warnings = [],
+        int $qualityScore = 0,
+        array $compromises = [],
+        ?int $seed = null,
     ): self {
         return new self(
             success: true,
@@ -34,6 +40,9 @@ readonly class GenerationResult
             message: $message,
             version: $version,
             warnings: $warnings,
+            qualityScore: $qualityScore,
+            compromises: $compromises,
+            seed: $seed,
         );
     }
 

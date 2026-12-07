@@ -104,6 +104,9 @@
                                     @php
                                         $date = Carbon\Carbon::parse($weekStart)->addDays($dayOffset)->format('Y-m-d');
                                         $cellLessons = array_filter($lessonsArr, fn($l) => $l['date'] === $date && $l['lesson_number'] === $lessonNum);
+                                        if ($viewMode !== 'teacher' && $viewMode !== 'room') {
+                                            $cellLessons = \App\Services\Schedule\ParallelLessonMerger::merge($cellLessons);
+                                        }
                                         $dayHasLessons = collect($lessonsArr)->contains(fn($l) => $l['date'] === $date);
                                         // Каникулы — только когда группа в этот день реально не учится.
                                         $cellVacation = (!$dayHasLessons && isset($vacationData[$date])) ? $vacationData[$date] : null;
@@ -131,7 +134,9 @@
                                             @endphp
                                             <div class="mb-0.5 p-1.5 pl-2 rounded border {{ $pubTypeColor }}">
                                                 <div class="font-medium text-xs leading-tight">
-                                                    @if($pubIsMdk || $pubIsPractice)
+                                                    @if($pubIsMdk)
+                                                        <span title="{{ $pubDiscCode }} {{ $pubDiscName }}" class="border-b border-dashed border-gray-400 cursor-help">{{ $pubDiscCode }}</span>
+                                                    @elseif($pubIsPractice)
                                                         <span title="{{ $pubDiscName }}"
                                                             class="border-b border-dashed border-gray-400 cursor-help">{{ $pubDiscCode }}</span>
                                                     @else
@@ -139,15 +144,23 @@
                                                     @endif
                                                 </div>
                                                 <div class="text-[11px] text-gray-500 mt-0.5">
-                                                    @if ($viewMode !== 'teacher')
+                                                    @if (!empty($lesson['merged']))
+                                                        {{ implode(' / ', $lesson['merged']['teachers']) }}
+                                                    @elseif ($viewMode !== 'teacher')
                                                         {{ $lesson['teacher']['last_name'] ?? '' }}
                                                         {{ $lesson['teacher']['first_name'] ?? '' }}
                                                     @endif
                                                 </div>
                                                 <div class="text-[10px] text-gray-400">
-                                                    {{ $lesson['room']['number'] ?? '' }}
-                                                    @if (!empty($lesson['room']['building']))
-                                                        {{ $lesson['room']['building']['short_name'] ?? '' }}
+                                                    @if (!empty($lesson['merged']))
+                                                        {{ implode(' / ', $lesson['merged']['rooms']) }} {{ implode(' / ', $lesson['merged']['buildings']) }}
+                                                    @elseif (!empty($lesson['is_distance']))
+                                                        д/о
+                                                    @else
+                                                        {{ $lesson['room']['number'] ?? '' }}
+                                                        @if (!empty($lesson['room']['building']))
+                                                            {{ $lesson['room']['building']['short_name'] ?? '' }}
+                                                        @endif
                                                     @endif
                                                 </div>
                                             </div>

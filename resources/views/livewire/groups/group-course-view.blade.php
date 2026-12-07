@@ -52,7 +52,7 @@
                         <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                             @foreach ($this->disciplinesForCourse as $discipline)
                                 <tr>
-                                    <td class="px-4 py-3 font-medium">{{ $discipline->name }}</td>
+                                    <td class="px-4 py-3 font-medium">{{ $discipline->display_name }}</td>
                                     <td class="px-4 py-3">{{ $discipline->semesters->sum('hours_total') }}</td>
                                     <td class="px-4 py-3">{{ $discipline->semesters->sum('hours_lecture') }}</td>
                                     <td class="px-4 py-3">{{ $discipline->semesters->sum('hours_practice') }}</td>

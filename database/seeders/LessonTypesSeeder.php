@@ -12,10 +12,6 @@ class LessonTypesSeeder extends Seeder
 
     public function run(): void
     {
-        if (DB::table('lesson_types')->exists()) {
-            return;
-        }
-
         $lessonTypes = [
             ['name' => 'Лекция', 'code' => 'lecture', 'color' => '#3B82F6', 'requires_lab' => false, 'is_control_form' => false],
             ['name' => 'Практическое занятие', 'code' => 'practice', 'color' => '#10B981', 'requires_lab' => false, 'is_control_form' => false],
@@ -32,6 +28,10 @@ class LessonTypesSeeder extends Seeder
             ['name' => 'Контрольная работа', 'code' => 'control_work', 'color' => '#D97706', 'requires_lab' => false, 'is_control_form' => false],
         ];
 
-        DB::table('lesson_types')->insert($lessonTypes);
+        foreach ($lessonTypes as $lessonType) {
+            if (! DB::table('lesson_types')->where('code', $lessonType['code'])->exists()) {
+                DB::table('lesson_types')->insert($lessonType + ['created_at' => now(), 'updated_at' => now()]);
+            }
+        }
     }
 }

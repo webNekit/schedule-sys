@@ -21,6 +21,9 @@ class ScheduleLesson extends Model
         'group_id',
         'subgroup_id',
         'is_parallel_secondary',
+        'is_distance',
+        'is_pinned',
+        'is_service_marker',
         'discipline_id',
         'lesson_type_id',
         'teacher_id',
@@ -39,6 +42,9 @@ class ScheduleLesson extends Model
     {
         return [
             'is_auto_generated' => 'boolean',
+            'is_distance' => 'boolean',
+            'is_pinned' => 'boolean',
+            'is_service_marker' => 'boolean',
             'is_replacement' => 'boolean',
             'is_parallel_secondary' => 'boolean',
             'date' => 'date',
@@ -104,7 +110,7 @@ class ScheduleLesson extends Model
 
     public function scopeForDate(Builder $query, $date): Builder
     {
-        return $query->where('date', $date);
+        return $query->whereDate('date', $date);
     }
 
     public function scopeForGroup(Builder $query, $groupId): Builder
@@ -129,21 +135,24 @@ class ScheduleLesson extends Model
         });
     }
 
+    public function isServiceMarker(): bool
+    {
+        return (bool) $this->is_service_marker
+            || (! $this->teacher_id && ! $this->room_id && str_starts_with((string) $this->notes, 'Требуется уточнить практику'));
+    }
+
     public function getTimeStartAttribute(): string
     {
-        $bellSchedule = BellSchedule::where('shift_number', $this->shift)
-            ->where('lesson_number', $this->lesson_number)
-            ->first();
+        // Звонки дня: особое расписание из календаря (сокращённый день) или основное.
+        $bellSchedule = BellSchedule::forDate($this->date, (int) $this->lesson_number, (int) ($this->shift ?: 1));
 
-        return $bellSchedule?->time_start ?? '';
+        return $bellSchedule?->time_start?->format('H:i') ?? '';
     }
 
     public function getTimeEndAttribute(): string
     {
-        $bellSchedule = BellSchedule::where('shift_number', $this->shift)
-            ->where('lesson_number', $this->lesson_number)
-            ->first();
+        $bellSchedule = BellSchedule::forDate($this->date, (int) $this->lesson_number, (int) ($this->shift ?: 1));
 
-        return $bellSchedule?->time_end ?? '';
+        return $bellSchedule?->time_end?->format('H:i') ?? '';
     }
 }

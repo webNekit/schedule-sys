@@ -4,6 +4,11 @@
             <a href="{{ route('teachers.index') }}" class="text-sm text-emerald-600 hover:text-emerald-700 mb-1 inline-block">← Назад к преподавателям</a>
             <h2 class="text-2xl font-bold">{{ $teacher->last_name }} {{ $teacher->first_name }} {{ $teacher->middle_name }}</h2>
             <p class="text-gray-500 dark:text-gray-400">{{ $teacher->position?->name }} · {{ $teacher->department?->name }}</p>
+            <div class="flex flex-wrap mt-1 text-sm" style="gap:4px 18px">
+                <a href="{{ \App\Services\Schedule\ScheduleLink::url('teacher', $teacher->id) }}" class="text-emerald-600 dark:text-emerald-400 hover:underline">Расписание на эту неделю →</a>
+                <a href="{{ route('curriculum.index', ['tab' => 'load', 'dept' => $teacher->department_id]) }}" class="text-emerald-600 dark:text-emerald-400 hover:underline">Нагрузка по неделям →</a>
+                <a href="{{ route('schedule.replacements', ['mode' => 'absence', 'teacher' => $teacher->id]) }}" class="text-emerald-600 dark:text-emerald-400 hover:underline">Отсутствие и замены →</a>
+            </div>
         </div>
         <button wire:click="openTeacherForm" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm transition">Редактировать</button>
     </div>
@@ -44,6 +49,10 @@
     <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4">
         <div class="flex items-center justify-between mb-3">
             <h3 class="font-semibold">Рабочие дни и пары</h3>
+            <span style="display:inline-flex; gap:12px">
+                <a href="{{ route('rooms.manage', ['tab' => 'days', 'q' => $teacher->last_name]) }}" class="text-xs text-indigo-500 hover:underline">Корпуса по дням недели →</a>
+                <a href="{{ route('work-schedules.index') }}" class="text-xs text-indigo-500 hover:underline">Рабочий график всех преподавателей →</a>
+            </span>
         </div>
         @if(!empty($twDays))
             <div class="flex flex-wrap gap-2 mb-3">
@@ -85,43 +94,65 @@
         @endif
     </div>
 
+    <livewire:teachers.preferences-editor :teacher="$teacher" :key="'tp-'.$teacher->id" />
+
     <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4">
         <div class="flex items-center justify-between mb-3">
             <h3 class="font-semibold">Корпуса и аудитории</h3>
-            <button wire:click="openBuildingForm" class="text-sm text-emerald-600 hover:text-emerald-800">+ Привязать корпус</button>
+            <div class="flex items-center gap-4">
+                <a href="{{ route('rooms.manage', ['tab' => 'teachers']) }}" class="text-xs text-indigo-500 hover:underline">Все преподаватели и корпуса →</a>
+                <button wire:click="openBuildingForm" class="text-sm text-emerald-600 hover:text-emerald-800">+ Привязать корпус</button>
+            </div>
         </div>
+        @php
+            $dayService = app(\App\Services\Teachers\TeacherDayService::class);
+            $dayWeek = $dayService->week($teacher);
+            $dayNames = $dayService->buildingNames();
+            $specialDays = array_filter($dayWeek, fn ($d) => $d['works'] && ($d['buildings'] || $d['max']));
+        @endphp
+        @if ($specialDays)
+            <div class="mb-3 rounded-lg px-3 py-2 text-xs" style="background:rgba(99,102,241,.08); border:1px solid rgba(99,102,241,.35)">
+                <b>Особые дни:</b>
+                @foreach ($specialDays as $dNum => $dInfo)
+                    {{ \App\Services\Teachers\TeacherDayService::DAYS[$dNum] }} — {{ $dayService->label($dInfo, $dayNames) }}@if (! $loop->last); @endif
+                @endforeach
+                · <a href="{{ route('rooms.manage', ['tab' => 'days', 'q' => $teacher->last_name]) }}" class="text-indigo-500 hover:underline">изменить</a>
+                <div class="text-gray-500 mt-0.5">В эти дни генератор ставит пары только так; в остальные — по корпусам ниже.</div>
+            </div>
+        @endif
         @if($teacher->buildings->isNotEmpty())
             <div class="space-y-3">
                 @foreach($allBuildings as $building)
                     @php $tb = $teacher->buildings->firstWhere('building_id', $building->id); @endphp
                     @if($tb)
-                        <div class="border border-gray-200 dark:border-gray-700 rounded-lg p-3">
-                            <div class="flex items-center justify-between">
-                                <div class="flex items-center gap-2">
-                                    <span class="font-medium">{{ $building->name }}</span>
+                        <div class="border border-gray-200 dark:border-gray-700 rounded-lg p-3 min-w-0 overflow-hidden">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                    <span class="font-medium truncate">{{ $building->name }}</span>
+                                    <span class="text-xs text-gray-500 bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded shrink-0">{{ $building->rooms->count() }} ауд.</span>
                                     @if($tb->is_primary)
-                                        <span class="text-xs bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded">Основной</span>
+                                        <span class="text-xs bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded shrink-0">Основной</span>
                                     @endif
                                 </div>
-                                <button wire:click="removeBuilding({{ $building->id }})" wire:confirm="Отвязать корпус?" class="text-xs text-red-600 hover:text-red-800">Удалить</button>
+                                <button wire:click="removeBuilding({{ $building->id }})" wire:confirm="Отвязать корпус?" class="text-xs text-red-600 hover:text-red-800 shrink-0">Удалить</button>
                             </div>
                             @php
                                 $teacherRooms = $teacher->rooms->where('room.building_id', $building->id);
                             @endphp
                             @if($teacherRooms->isNotEmpty())
-                                <div class="mt-2 ml-4 space-y-1">
+                                <div class="mt-2 ml-4 space-y-1 min-w-0">
                                     @foreach($teacherRooms as $tr)
-                                        <div class="flex items-center justify-between text-sm text-gray-600 dark:text-gray-400">
-                                            <span class="flex items-center gap-2">
-                                                <span class="text-gray-400">└</span>
-                                                {{ $tr->room?->number }} — {{ $tr->room?->name ?? $tr->room?->roomType?->name ?? '' }}
+                                        <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600 dark:text-gray-400 min-w-0">
+                                            <span class="flex items-center gap-1.5 min-w-0 flex-1">
+                                                <span class="text-gray-400 shrink-0">└</span>
+                                                <span class="truncate">{{ $tr->room?->number }} — {{ $tr->room?->name ?? $tr->room?->roomType?->name ?? '' }}</span>
                                                 @if($tr->is_personal)
-                                                    <span class="text-xs text-emerald-600">(личная)</span>
+                                                    <span class="text-xs text-emerald-600 shrink-0">(личная)</span>
                                                 @endif
                                             </span>
-                                            <div class="flex items-center gap-2">
-                                                <span class="text-xs text-gray-400">приор. {{ $tr->priority }}</span>
-                                                <button wire:click="removeRoom({{ $tr->room_id }})" wire:confirm="Отвязать аудиторию?" class="text-xs text-red-600 hover:text-red-800">Удалить</button>
+                                            <div class="flex items-center gap-2 shrink-0">
+                                                <span class="text-xs text-gray-400 whitespace-nowrap">приор. {{ $tr->priority }}</span>
+                                                <button wire:click="removeRoom({{ $tr->room_id }})" wire:confirm="Отвязать аудиторию?" class="text-xs text-red-600 hover:text-red-800 whitespace-nowrap">Удалить</button>
                                             </div>
                                         </div>
                                     @endforeach
@@ -199,7 +230,7 @@
                                         <th colspan="3" class="text-center px-2 py-1.5 font-medium text-gray-500 dark:text-gray-400 border-r border-gray-100 dark:border-gray-700">1 полугодие (ч.)</th>
                                         <th colspan="3" class="text-center px-2 py-1.5 font-medium text-gray-500 dark:text-gray-400 border-r border-gray-100 dark:border-gray-700">2 полугодие (ч.)</th>
                                         <th rowspan="2" class="text-center px-3 py-2.5 font-medium text-gray-500 dark:text-gray-400 border-r border-gray-100 dark:border-gray-700 w-20">План (ч.)</th>
-                                        <th rowspan="2" class="text-center px-3 py-2.5 font-medium text-gray-500 dark:text-gray-400 border-r border-gray-100 dark:border-gray-700 w-24">Выдано (ч.)</th>
+                                        <th rowspan="2" class="text-center px-3 py-2.5 font-medium text-gray-500 dark:text-gray-400 border-r border-gray-100 dark:border-gray-700 w-24">Учтено (ч.)</th>
                                         <th rowspan="2" class="text-center px-3 py-2.5 font-medium text-gray-500 dark:text-gray-400 w-24">Осталось (ч.)</th>
                                     </tr>
                                     <tr class="border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
@@ -225,18 +256,22 @@
                                             $h2_lec = $s2->sum('curriculumSemester.hours_lecture');
                                             $h2_prac = $s2->sum('curriculumSemester.hours_practice');
 
+                                            if (! $td->exists) {
+                                                $h1_total = $h1_lec = $h1_prac = 0;
+                                                $h2_total = $h2_lec = $h2_prac = 0;
+                                            }
                                             $totalPlanned = $h1_total + $h2_total;
 
                                             $totalConducted = 0;
                                             foreach ($td->semesters as $tdSem) {
-                                                $key = $td->discipline_id . '-' . ($td->group_id ?? '') . '-' . $tdSem->curriculum_semester_id;
+                                                $key = $td->discipline_id . '-' . ($td->resolvedGroup?->id ?? '') . '-' . $tdSem->curriculum_semester_id;
                                                 $totalConducted += (int) ($conductedMap[$key]->total ?? 0);
                                             }
-                                            $remaining = $totalPlanned - $totalConducted;
+                                            $remaining = $td->exists ? $totalPlanned - $totalConducted : null;
                                         @endphp
                                         <tr class="hover:bg-gray-50/50 dark:hover:bg-gray-700/30 transition-colors">
-                                            <td class="px-4 py-2.5 font-medium text-gray-900 dark:text-white border-r border-gray-50 dark:border-gray-700 whitespace-nowrap">{{ $td->resolvedGroup?->name ?? '—' }}</td>
-                                            <td class="px-4 py-2.5 text-gray-700 dark:text-gray-300 border-r border-gray-50 dark:border-gray-700">{{ $td->discipline->name }}</td>
+                                            <td class="px-4 py-2.5 font-medium text-gray-900 dark:text-white border-r border-gray-50 dark:border-gray-700 whitespace-nowrap">@if ($td->resolvedGroup)<a href="{{ route('groups.show', $td->resolvedGroup->id) }}" class="hover:text-emerald-600 hover:underline">{{ $td->resolvedGroup->name }}</a>@else — @endif</td>
+                                            <td class="px-4 py-2.5 text-gray-700 dark:text-gray-300 border-r border-gray-50 dark:border-gray-700"><a href="{{ route('curriculum.show', $td->discipline->curriculum_plan_id) }}" class="hover:text-emerald-600 hover:underline" title="Учебный план">{{ $td->discipline->display_name }}</a></td>
                                             
                                             <td class="px-2 py-2.5 text-center font-bold text-gray-900 dark:text-white border-r border-gray-50 dark:border-gray-700 bg-gray-50/30 dark:bg-gray-900/10">{{ $h1_total ?: '—' }}</td>
                                             <td class="px-2 py-2.5 text-center text-xs text-gray-500 border-r border-gray-50 dark:border-gray-700">{{ $h1_lec ?: '—' }}</td>
@@ -246,11 +281,11 @@
                                             <td class="px-2 py-2.5 text-center text-xs text-gray-500 border-r border-gray-50 dark:border-gray-700">{{ $h2_lec ?: '—' }}</td>
                                             <td class="px-2 py-2.5 text-center text-xs text-gray-500 border-r border-gray-50 dark:border-gray-700">{{ $h2_prac ?: '—' }}</td>
 
-                                            <td class="px-3 py-2.5 text-center font-semibold text-gray-900 dark:text-white border-r border-gray-50 dark:border-gray-700">{{ $totalPlanned }}</td>
+                                            <td class="px-3 py-2.5 text-center font-semibold text-gray-900 dark:text-white border-r border-gray-50 dark:border-gray-700">{{ $td->exists ? $totalPlanned : '—' }}</td>
                                             <td class="px-3 py-2.5 text-center font-medium text-emerald-600 dark:text-emerald-400 border-r border-gray-50 dark:border-gray-700">{{ $totalConducted ?: '0' }}</td>
                                             <td class="px-3 py-2.5 text-center">
                                                 <span class="font-semibold {{ $remaining > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400' }}">
-                                                    {{ $remaining }}
+                                                    {{ $remaining ?? '—' }}
                                                 </span>
                                             </td>
                                         </tr>
@@ -310,13 +345,14 @@
     </div>
 
     @if ($showTeacherForm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" wire:click.self="$set('showTeacherForm', false)">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-                <div class="p-6 border-b border-gray-200 dark:border-gray-700">
-                    <h3 class="text-lg font-semibold">Редактировать преподавателя</h3>
-                </div>
-                <form wire:submit="saveTeacher" class="p-6 space-y-4">
-                    <div class="grid grid-cols-3 gap-3">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Редактировать преподавателя</h3>
+            <button wire:click="$set('showTeacherForm', false)" class="drawer__close">✕</button>
+        </div>
+<form wire:submit="saveTeacher" class="space-y-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Фамилия <span class="text-red-500">*</span></label>
                             <input type="text" wire:model="teacherLastName" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
@@ -355,7 +391,7 @@
                         </select>
                         <p class="text-xs text-gray-400 mt-1">Выберите из списка</p>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Тип занятости</label>
                             <select wire:model="teacherEmploymentType" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
@@ -372,7 +408,7 @@
                             @error('teacherRate') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Email</label>
                             <input type="email" wire:model="teacherEmail" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
@@ -427,23 +463,24 @@
                         <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm transition">Сохранить</button>
                     </div>
                 </form>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 
     @if ($showBuildingForm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" wire:click.self="$set('showBuildingForm', false)">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-                <div class="p-6 border-b border-gray-200 dark:border-gray-700">
-                    <h3 class="text-lg font-semibold">Привязать корпус или аудиторию</h3>
-                </div>
-                <div class="p-6 space-y-4">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Привязать корпус или аудиторию</h3>
+            <button wire:click="$set('showBuildingForm', false)" class="drawer__close">✕</button>
+        </div>
+<div class="space-y-4">
                     <div>
                         <label class="block text-sm font-medium mb-1">Корпус</label>
                         <select wire:model.live="selectedBuildingId" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
                             <option value="">Выберите корпус</option>
                             @foreach($buildings as $building)
-                                <option value="{{ $building->id }}">{{ $building->name }} ({{ $building->short_name ?? '—' }})</option>
+                                <option value="{{ $building->id }}">{{ $building->name }} ({{ $building->short_name ?? '—' }}) — {{ $building->rooms_count ?? $building->rooms->count() }} ауд.</option>
                             @endforeach
                         </select>
                     </div>
@@ -464,15 +501,15 @@
                             <div>
                                 <label class="block text-sm font-medium mb-1">Аудитория</label>
                                 @foreach($roomsByBuilding as $floor => $floorRooms)
-                                    <div class="mb-2">
-                                        <div class="text-xs text-gray-500 mb-1">Этаж {{ $floor }}</div>
+                                    <div class="mb-3">
+                                        <div class="text-xs text-gray-500 mb-1.5">Этаж {{ $floor }}</div>
                                         <div class="grid grid-cols-2 gap-2">
                                             @foreach($floorRooms as $room)
                                                 <button type="button" wire:click="selectRoom({{ $room->id }})" wire:key="room-{{ $room->id }}"
-                                                    class="text-left p-2 rounded-lg border text-sm transition
+                                                    class="text-left p-2 rounded-lg border text-sm transition min-w-0 overflow-hidden
                                                     {{ $selectedRoomId === $room->id ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/30' : 'border-gray-200 dark:border-gray-700 hover:border-emerald-300' }}">
-                                                    <div class="font-medium">{{ $room->number }}</div>
-                                                    <div class="text-xs text-gray-500">{{ $room->name ?? $room->roomType?->short_name ?? '' }}</div>
+                                                    <div class="font-medium truncate">{{ $room->number }}</div>
+                                                    <div class="text-xs text-gray-500 truncate">{{ $room->name ?? $room->roomType?->short_name ?? '' }}</div>
                                                 </button>
                                             @endforeach
                                         </div>
@@ -495,17 +532,18 @@
                         <button type="button" wire:click="$set('showBuildingForm', false)" class="px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-800 transition">Закрыть</button>
                     </div>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 
     @if ($showDisciplineForm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" wire:click.self="$set('showDisciplineForm', false)">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-                <div class="p-6 border-b border-gray-200 dark:border-gray-700">
-                    <h3 class="text-lg font-semibold">Назначить дисциплину</h3>
-                </div>
-                <form wire:submit="saveDiscipline" class="p-6 space-y-4">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Назначить дисциплину</h3>
+            <button wire:click="$set('showDisciplineForm', false)" class="drawer__close">✕</button>
+        </div>
+<form wire:submit="saveDiscipline" class="space-y-4">
                     <div>
                         <label class="block text-sm font-medium mb-1">Учебный план</label>
                         <select wire:model.live="disciplinePlanId" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
@@ -522,7 +560,7 @@
                             <select wire:model="disciplineId" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
                                 <option value="">Выберите дисциплину</option>
                                 @foreach($disciplinesByPlan as $disc)
-                                    <option value="{{ $disc->id }}">{{ $disc->name }}</option>
+                                    <option value="{{ $disc->id }}">{{ $disc->display_name }}</option>
                                 @endforeach
                             </select>
                             <p class="text-xs text-gray-400 mt-1">Выберите из списка</p>
@@ -539,7 +577,7 @@
                         </select>
                         <p class="text-xs text-gray-400 mt-1">Выберите из списка</p>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Учебный год</label>
                             <select wire:model="disciplineAcademicYearId" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
@@ -562,7 +600,7 @@
                         <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm transition">Назначить</button>
                     </div>
                 </form>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 </div>

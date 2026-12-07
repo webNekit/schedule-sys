@@ -11,6 +11,7 @@ class CurriculumPractice extends Model
 {
     protected $fillable = [
         'curriculum_plan_id',
+        'discipline_id',
         'teacher_id',
         'course_number',
         'type',
@@ -24,6 +25,7 @@ class CurriculumPractice extends Model
         return [
             'course_number' => 'integer',
             'teacher_id' => 'integer',
+            'discipline_id' => 'integer',
             'start_date' => 'date',
             'end_date' => 'date',
         ];
@@ -37,5 +39,10 @@ class CurriculumPractice extends Model
     public function teacher(): BelongsTo
     {
         return $this->belongsTo(Teacher::class);
+    }
+
+    public function discipline(): BelongsTo
+    {
+        return $this->belongsTo(CurriculumDiscipline::class, 'discipline_id');
     }
 }

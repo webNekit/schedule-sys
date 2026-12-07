@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\DTOs\GenerationResult;
+use App\Http\Livewire\Schedule\Index as ScheduleIndex;
 use App\Http\Livewire\Schedule\ReplacementFinder;
 use App\Models\AcademicYear;
 use App\Models\Building;
@@ -17,11 +19,16 @@ use App\Models\Room;
 use App\Models\RoomType;
 use App\Models\ScheduleLesson;
 use App\Models\ScheduleVersion;
+use App\Models\SchedulingRule;
 use App\Models\Specialty;
 use App\Models\Teacher;
+use App\Models\TeacherDiscipline;
+use App\Models\TeacherDisciplineSemester;
 use App\Models\TeacherPosition;
 use App\Models\User;
+use App\Services\Schedule\ScheduleGeneratorService;
 use Carbon\Carbon;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -147,12 +154,30 @@ beforeEach(function () {
         'hours_total' => 72,
     ]);
 
+    SchedulingRule::create(['key' => 'group_min_lessons', 'scope' => 'global', 'is_enabled' => false]);
+    foreach ([$this->teacher1, $this->teacher2] as $teacher) {
+        $assignment = TeacherDiscipline::create([
+            'teacher_id' => $teacher->id, 'group_id' => $this->group->id, 'discipline_id' => $this->discipline->id,
+            'academic_year_id' => $this->academicYear->id, 'planned_hours' => 72,
+        ]);
+        TeacherDisciplineSemester::create([
+            'teacher_discipline_id' => $assignment->id, 'curriculum_semester_id' => $this->semester->id,
+            'group_id' => $this->group->id, 'planned_hours' => 72, 'is_active' => true,
+        ]);
+    }
+
     // Пользователь для publish
     $this->publishUser = $user1;
 });
 
 afterEach(function () {
     Carbon::setTestNow();
+});
+
+it('uses the configured second semester start when resolving group semester', function () {
+    expect($this->group->getCurrentSemester(Carbon::parse('2027-01-10')))->toBe(1)
+        ->and($this->group->getCurrentSemester(Carbon::parse('2027-01-11')))->toBe(2)
+        ->and($this->group->getCurrentSemester(Carbon::parse('2027-02-01')))->toBe(2);
 });
 
 // ============================================================
@@ -210,12 +235,85 @@ it('tracks 2 hours per pair on schedule publication', function () {
         ->and((bool) $tracking->is_cancelled)->toBeFalse();
 });
 
-it('skips tracking when teacher_id is null during publication', function () {
-    [$version, $lesson] = createVersionWithLesson(['teacher_id' => null]);
+it('accounts hours when the console command publishes a generated version', function () {
+    [$version] = createVersionWithLesson();
+    $generator = Mockery::mock(ScheduleGeneratorService::class);
+    $generator->shouldReceive('generateForWeek')->once()->andReturn(GenerationResult::success(version: $version));
+    $this->instance(ScheduleGeneratorService::class, $generator);
+
+    $this->artisan('schedule:generate', ['period' => 'week', 'date' => '2026-09-07', '--publish' => true])->assertSuccessful();
+    expect($version->fresh()->status)->toBe('published')
+        ->and((float) HoursTracking::where('is_cancelled', false)->sum('hours_conducted'))->toBe(2.0);
+});
+
+it('limits console generation to the requested department and rejects an empty selection', function () {
+    [$version] = createVersionWithLesson();
+    $generator = Mockery::mock(ScheduleGeneratorService::class);
+    $generator->shouldReceive('generateForWeek')->once()
+        ->withArgs(fn ($date, $groups) => $groups === [$this->group->id])
+        ->andReturn(GenerationResult::success(version: $version));
+    $this->instance(ScheduleGeneratorService::class, $generator);
+
+    $this->artisan('schedule:generate', ['period' => 'week', 'date' => '2026-09-07', '--department' => $this->department->id])->assertSuccessful();
+    $this->artisan('schedule:generate', ['period' => 'week', 'date' => '2026-09-07', '--department' => 999999])->assertFailed();
+});
+
+it('keeps history when a published version returns to draft and is republished', function () {
+    [$version] = createVersionWithLesson();
+    $version->publish($this->publishUser->id);
+    $version->publish($this->publishUser->id);
+    expect(HoursTracking::count())->toBe(1);
+
+    $version->revertToDraft();
+    expect(HoursTracking::count())->toBe(1)
+        ->and(HoursTracking::where('is_cancelled', false)->count())->toBe(0);
 
     $version->publish($this->publishUser->id);
+    expect(HoursTracking::count())->toBe(2)
+        ->and((float) HoursTracking::where('is_cancelled', false)->sum('hours_conducted'))->toBe(2.0);
+});
 
-    expect(HoursTracking::count())->toBe(0);
+it('does not publish a group day already accounted for from Excel', function () {
+    [$version] = createVersionWithLesson();
+    HoursTracking::create([
+        'group_id' => $this->group->id, 'discipline_id' => $this->discipline->id,
+        'teacher_id' => $this->teacher1->id, 'semester_id' => $this->semester->id,
+        'academic_year_id' => $this->academicYear->id, 'lesson_type_id' => $this->lessonType->id,
+        'date' => '2026-09-10', 'hours_conducted' => 2, 'counts_for_group' => true,
+        'is_cancelled' => false, 'notes' => 'Excel schedule.xlsx | Sheet!A1',
+    ]);
+
+    expect(fn () => $version->publish($this->publishUser->id))->toThrow(ValidationException::class);
+    expect($version->fresh()->status)->toBe('draft')->and(HoursTracking::count())->toBe(1);
+    Livewire::actingAs($this->publishUser)->test(ScheduleIndex::class)
+        ->call('publish', $version->id)->assertSee('Публикация остановлена');
+});
+
+it('does not publish a second version for a group day that is already published', function () {
+    [$first] = createVersionWithLesson();
+    [$second] = createVersionWithLesson();
+    $first->publish($this->publishUser->id);
+
+    expect(fn () => $second->publish($this->publishUser->id))->toThrow(ValidationException::class);
+    expect($second->fresh()->status)->toBe('draft')->and(HoursTracking::count())->toBe(1);
+});
+
+it('updates accounting when a future published lesson moves to another day', function () {
+    [$version, $lesson] = createVersionWithLesson();
+    $version->publish($this->publishUser->id);
+    $lesson->update(['date' => '2026-09-11']);
+
+    expect(HoursTracking::count())->toBe(2)
+        ->and(HoursTracking::where('is_cancelled', false)->count())->toBe(1)
+        ->and(HoursTracking::where('is_cancelled', false)->first()->date->toDateString())->toBe('2026-09-11');
+});
+
+it('blocks publication when a lesson has no teacher', function () {
+    [$version, $lesson] = createVersionWithLesson(['teacher_id' => null]);
+
+    expect(fn () => $version->publish($this->publishUser->id))->toThrow(ValidationException::class);
+
+    expect(HoursTracking::count())->toBe(0)->and($version->untrackedLessonCount())->toBe(1);
 });
 
 it('returns hours when teacher is removed from a published lesson', function () {
@@ -338,6 +436,7 @@ it('keeps hours for a past (already conducted) lesson when it is changed', funct
     // «Сегодня» = 2026-09-01, ставим пару в прошлом — 2026-08-25 (уже отведена)
     [$version, $lesson] = createVersionWithLesson(['status' => 'active']);
     $lesson->update(['date' => '2026-08-25']);
+    $version->update(['date_from' => '2026-08-25']);
     $version->publish($this->publishUser->id);
 
     expect(HoursTracking::where('is_cancelled', false)->count())->toBe(1);
@@ -353,6 +452,7 @@ it('keeps hours for a past (already conducted) lesson when it is changed', funct
 it('keeps hours for a past lesson on deletion', function () {
     [$version, $lesson] = createVersionWithLesson(['status' => 'active']);
     $lesson->update(['date' => '2026-08-25']);
+    $version->update(['date_from' => '2026-08-25']);
     $version->publish($this->publishUser->id);
 
     expect(HoursTracking::where('is_cancelled', false)->count())->toBe(1);

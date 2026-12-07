@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Livewire\Curriculum;
 
 use App\Models\AcademicYear;
+use App\Models\Group;
 use App\Models\Specialty;
 use App\Services\Curriculum\CurriculumImportService;
 use App\Services\Curriculum\ExcelCurriculumParserService;
@@ -30,6 +31,12 @@ class CurriculumImportForm extends Component
     #[Rule('required|exists:academic_years,id')]
     public int $academicYearId = 0;
 
+    #[Rule('nullable|exists:groups,id')]
+    public ?int $groupId = null;
+
+    #[Rule('nullable|integer|min:1|max:6')]
+    public ?int $courseNumber = null;
+
     public array $previewData = [];
 
     public bool $showPreview = false;
@@ -54,11 +61,9 @@ class CurriculumImportForm extends Component
     public function render(): mixed
     {
         return view('livewire.curriculum.curriculum-import-form', [
-            'specialties' => Specialty::where('is_active', true)
-                ->orderBy('name')
-                ->get(),
-            'academicYears' => AcademicYear::orderBy('year_start', 'desc')
-                ->get(),
+            'specialties' => Specialty::where('is_active', true)->orderBy('name')->get(),
+            'academicYears' => AcademicYear::orderBy('year_start', 'desc')->get(),
+            'groups' => Group::where('is_active', true)->with('specialty')->orderBy('name')->get(),
         ]);
     }
 
@@ -96,6 +101,8 @@ class CurriculumImportForm extends Component
             'xmlFile' => 'required|file|mimes:xlsx,xls,xml|max:10240',
             'specialtyId' => 'required|integer|exists:specialties,id',
             'academicYearId' => 'required|integer|exists:academic_years,id',
+            'groupId' => 'nullable|integer|exists:groups,id',
+            'courseNumber' => 'nullable|integer|min:1|max:6',
         ]);
 
         $this->importing = true;
@@ -111,14 +118,17 @@ class CurriculumImportForm extends Component
 
         try {
             if (in_array($ext, ['xlsx', 'xls'])) {
-                // Excel import
                 $parsed = $excelParser->parseFile($fullPath);
+                $groupId = $this->groupId ?: null;
+                $courseNum = $this->courseNumber ?: ($groupId ? Group::find($groupId)?->current_course : null);
                 $result = $excelParser->importToDatabase(
                     $parsed,
                     (int) $this->specialtyId,
                     (int) $this->academicYearId,
                     auth()->id(),
-                    $storedPath
+                    $storedPath,
+                    $groupId,
+                    $courseNum
                 );
 
                 $this->progress = 100;
@@ -177,6 +187,8 @@ class CurriculumImportForm extends Component
             'xmlFile',
             'specialtyId',
             'academicYearId',
+            'groupId',
+            'courseNumber',
             'previewData',
             'showPreview',
             'importing',

@@ -41,6 +41,68 @@ class CurriculumDiscipline extends Model
         ];
     }
 
+    /**
+     * Название для отображения: у МДК перед названием выводится код
+     * («МДК.01.01 Операционные системы»), у остальных — только название.
+     */
+    public function getDisplayNameAttribute(): string
+    {
+        return self::formatDisplayName($this->code, $this->name);
+    }
+
+    /**
+     * Название для ячеек расписания и экспорта: у МДК — только код («МДК.01.01»),
+     * у остальных — краткое название (или полное, если краткого нет).
+     */
+    public function getDisplayShortNameAttribute(): string
+    {
+        return self::formatScheduleName($this->code, (string) ($this->short_name ?: $this->name));
+    }
+
+    /**
+     * Название дисциплины в сетке расписания: у МДК, УП и ПП — только код, у остальных — название.
+     */
+    public static function formatScheduleName(?string $code, ?string $name): string
+    {
+        $code = trim((string) $code);
+        $name = trim((string) $name);
+
+        if ($code !== '' && self::showsCode($code)) {
+            return $code;
+        }
+
+        return $name;
+    }
+
+    public static function formatDisplayName(?string $code, ?string $name): string
+    {
+        $code = trim((string) $code);
+        $name = trim((string) $name);
+
+        if ($code !== '' && self::showsCode($code)) {
+            return trim($code.' '.$name);
+        }
+
+        return $name;
+    }
+
+    /** МДК, учебная (УП) и производственная (ПП) практика показываются кодом: «МДК.01.01», «УП.05», «ПП.05». */
+    public static function showsCode(string $code): bool
+    {
+        return preg_match('/^МДК/ui', trim($code)) === 1 || preg_match('/^(УП|ПП)\.?\s*\d/ui', trim($code)) === 1;
+    }
+
+    /**
+     * Код строки-заголовка раздела учебного плана (ОУП, ДУП, КВ, ПОО, БД, ПД, «ПМ 06»…):
+     * у настоящих дисциплин в коде всегда есть точка (ОУП.01, МДК.01.01, ПМ.01).
+     */
+    public static function isSectionHeaderCode(?string $code): bool
+    {
+        $code = trim((string) $code);
+
+        return $code !== '' && ! str_contains($code, '.');
+    }
+
     public function isPhysicalEducation(): bool
     {
         return $this->category === 'pe';

@@ -14,6 +14,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 #[Layout('components.layouts.app')]
@@ -31,6 +32,8 @@ class RoomManagement extends Component
     public string $buildingAddress = '';
 
     public int $buildingFloors = 1;
+
+    public bool $showRoomForm = false;
 
     // Room CRUD
     public ?int $selectedBuildingId = null;
@@ -54,6 +57,8 @@ class RoomManagement extends Component
     /** @var array<int, array{teacher_id: int, priority: int, is_personal: bool}> */
     public array $teacherAssignments = [];
 
+    /** rooms | buildings | teachers | days («Преподаватели и корпуса»: по корпусам / по дням недели) — в адресе ?tab= */
+    #[Url(as: 'tab')]
     public string $activeTab = 'rooms';
 
     public function render(): View
@@ -151,6 +156,7 @@ class RoomManagement extends Component
     {
         $this->resetRoomForm();
         $this->editingRoomId = null;
+        $this->showRoomForm = true;
     }
 
     public function editRoom(int $roomId): void
@@ -178,6 +184,7 @@ class RoomManagement extends Component
                 'is_personal' => $tr->is_personal,
             ];
         })->values()->toArray();
+        $this->showRoomForm = true;
     }
 
     public function saveRoom(): void
@@ -224,6 +231,14 @@ class RoomManagement extends Component
 
         $this->editingRoomId = null;
         $this->resetRoomForm();
+        $this->showRoomForm = false;
+    }
+
+    public function cancelRoom(): void
+    {
+        $this->showRoomForm = false;
+        $this->editingRoomId = null;
+        $this->resetRoomForm();
     }
 
     public function deleteRoom(int $roomId): void
@@ -231,6 +246,7 @@ class RoomManagement extends Component
         Room::findOrFail($roomId)->delete();
         $this->editingRoomId = null;
         $this->resetRoomForm();
+        $this->showRoomForm = false;
         session()->flash('success', 'Аудитория удалена');
     }
 

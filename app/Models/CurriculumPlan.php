@@ -17,6 +17,8 @@ class CurriculumPlan extends Model
     protected $fillable = [
         'specialty_id',
         'academic_year_id',
+        'group_id',
+        'course_number',
         'name',
         'version',
         'xml_file_path',
@@ -52,6 +54,11 @@ class CurriculumPlan extends Model
     public function academicYear(): BelongsTo
     {
         return $this->belongsTo(AcademicYear::class);
+    }
+
+    public function group(): BelongsTo
+    {
+        return $this->belongsTo(Group::class);
     }
 
     public function creator(): BelongsTo

@@ -21,11 +21,12 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
         @forelse ($allGroups as $group)
             @php
-                $groupLessons = collect($this->scheduleData)
-                    ->filter(fn($l) => ($l['group_id'] ?? null) === $group->id)
-                    ->keyBy('lesson_number');
+                // Параллельные подгруппы (ин. язык) склеиваются в одну строку, иначе keyBy терял вторую.
+                $groupLessons = collect(\App\Services\Schedule\ParallelLessonMerger::merge(
+                    collect($scheduleData)->filter(fn($l) => ($l['group_id'] ?? null) === $group->id)->all()
+                ))->keyBy('lesson_number');
                 
-                $practiceInfo = $this->practiceData[$group->id] ?? null;
+                $practiceInfo = $practiceData[$group->id] ?? null;
                 $cardBg = $practiceInfo ? 'bg-indigo-50/30 border-indigo-200' : 'bg-white border-gray-200';
             @endphp
             <div class="border rounded-xl overflow-hidden shadow-sm {{ $cardBg }}">
@@ -92,7 +93,9 @@
                                 <div class="text-sm leading-snug min-w-0 pl-2 {{ $dayTypeColor }}">
                                     @if(!$dayIsIndicator)
                                         <div class="font-semibold text-gray-800">
-                                            @if($dayIsMdk || $dayIsPractice || $dayIsExam)
+                                            @if($dayIsMdk)
+                                                <span title="{{ $dayDiscCode }} {{ $dayDiscName }}" class="border-b border-dashed border-gray-400 cursor-help">{{ $dayDiscCode }}</span>
+                                            @elseif($dayIsPractice || $dayIsExam)
                                                 <span title="{{ $dayDiscName }}"
                                                     class="border-b border-dashed border-gray-400 cursor-help">{{ $dayDiscCode ?: $dayDiscName }}</span>
                                             @else
@@ -100,15 +103,21 @@
                                             @endif
                                         </div>
                                         <div class="text-gray-500 mt-1">
-                                            {{ $lesson['teacher']['last_name'] ?? '' }}
-                                            {{ mb_substr($lesson['teacher']['first_name'] ?? '', 0, 1) }}.
+                                            @if (!empty($lesson['merged']))
+                                                {{ implode(' / ', $lesson['merged']['teachers']) }}
+                                            @else
+                                                {{ $lesson['teacher']['last_name'] ?? '' }}
+                                                {{ mb_substr($lesson['teacher']['first_name'] ?? '', 0, 1) }}.
+                                            @endif
                                         </div>
                                     @endif
                                     
-                                    @if(!empty($lesson['room']['number']))
+                                    @if(!empty($lesson['is_distance']) && empty($lesson['merged']))
+                                        <div class="text-sky-700 font-bold text-[11px] mt-1">д/о</div>
+                                    @elseif(!empty($lesson['room']['number']) || !empty($lesson['merged']))
                                         <div class="text-emerald-700 font-bold text-[11px] mt-1 flex items-center gap-1">
                                             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
-                                            Каб. {{ $lesson['room']['number'] }}
+                                            Каб. {{ !empty($lesson['merged']) ? implode(' / ', $lesson['merged']['rooms']) : ($lesson['room']['number'] ?? '') }}
                                             @if (!empty($lesson['room']['building']))
                                                 <span class="text-gray-400 font-normal">({{ $lesson['room']['building']['name'] ?? $lesson['room']['building']['short_name'] }})</span>
                                             @endif

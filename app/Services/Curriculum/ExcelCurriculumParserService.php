@@ -9,6 +9,8 @@ use App\Models\CurriculumDiscipline;
 use App\Models\CurriculumPlan;
 use App\Models\CurriculumPractice;
 use App\Models\CurriculumSemester;
+use App\Models\Group;
+use App\Models\GroupCurriculumAssignment;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -305,6 +307,12 @@ class ExcelCurriculumParserService
                 continue;
             }
 
+            // Строки-заголовки разделов (ОУП, ДУП, КВ, ПОО, «ПМ 06»…) содержат сумму часов
+            // вложенных дисциплин — это не дисциплины, их не импортируем.
+            if (CurriculumDiscipline::isSectionHeaderCode($code)) {
+                continue;
+            }
+
             $isDiscipline = ($marker === '+' || $marker === '*' || $marker === '1');
             if (! $isDiscipline && preg_match('/[А-Яа-яA-Za-z0-9]+\.\d+/', $code)) {
                 $isDiscipline = true;
@@ -536,36 +544,51 @@ class ExcelCurriculumParserService
         return $v !== '' ? (int) $v : 0;
     }
 
-    public function importToDatabase(array $parsedData, int $specialtyId, int $academicYearId, int $userId, string $filePath): array
+    public function importToDatabase(array $parsedData, int $specialtyId, int $academicYearId, int $userId, string $filePath, ?int $groupId = null, ?int $courseNumber = null): array
     {
         $imported = 0;
         $failed = 0;
         $errors = [];
 
-        DB::transaction(function () use ($parsedData, $specialtyId, $academicYearId, $userId, $filePath, &$imported, &$failed, &$errors) {
-            $plan = CurriculumPlan::updateOrCreate(
-                ['specialty_id' => $specialtyId, 'academic_year_id' => $academicYearId],
-                [
-                    'name' => 'Учебный план '.($parsedData['meta']['year_start'] ?? date('Y')),
-                    'version' => date('Y').'-v1',
-                    'excel_file_path' => $filePath,
-                    'parsed_at' => now(),
-                    'is_active' => true,
-                    'created_by' => $userId,
-                ]
-            );
+        DB::transaction(function () use ($parsedData, $specialtyId, $academicYearId, $userId, $filePath, $groupId, $courseNumber, &$imported, &$failed, &$errors) {
+            $unique = ['specialty_id' => $specialtyId, 'academic_year_id' => $academicYearId];
+            if ($groupId) {
+                $unique['group_id'] = $groupId;
+            }
+            if ($courseNumber) {
+                $unique['course_number'] = $courseNumber;
+            }
+            $attrs = [
+                'name' => 'Учебный план '.($parsedData['meta']['year_start'] ?? date('Y')).($groupId ? ' '.(Group::find($groupId)?->name ?? '') : '').($courseNumber ? ' '.$courseNumber.' курс' : ''),
+                'version' => date('Y').'-v1'.($groupId ? '-g'.$groupId : '').($courseNumber ? '-c'.$courseNumber : ''),
+                'excel_file_path' => $filePath,
+                'parsed_at' => now(),
+                'is_active' => true,
+                'created_by' => $userId,
+                'course_number' => $courseNumber,
+            ];
+            if ($groupId) {
+                $attrs['group_id'] = $groupId;
+            }
+            $plan = CurriculumPlan::updateOrCreate($unique, $attrs);
+            if ($groupId) {
+                $course = $courseNumber ?? Group::find($groupId)?->current_course ?? 1;
+                GroupCurriculumAssignment::updateOrCreate(
+                    ['group_id' => $groupId, 'academic_year_id' => $academicYearId, 'course_number' => $course],
+                    ['curriculum_plan_id' => $plan->id, 'is_active' => true, 'assigned_at' => now(), 'assigned_by' => $userId]
+                );
+            }
 
-            CurriculumPractice::where('curriculum_plan_id', $plan->id)->delete();
             if (! empty($parsedData['practices'])) {
                 foreach ($parsedData['practices'] as $practice) {
-                    CurriculumPractice::create([
+                    CurriculumPractice::updateOrCreate([
                         'curriculum_plan_id' => $plan->id,
                         'course_number' => $practice['course_number'],
                         'type' => $practice['type'],
                         'symbol' => $practice['symbol'],
                         'start_date' => $practice['start_date'],
                         'end_date' => $practice['end_date'],
-                    ]);
+                    ], []);
                 }
             }
 
@@ -668,7 +691,10 @@ class ExcelCurriculumParserService
         }
 
         // 3. Код строго равен заголовку цикла (без цифр)
-        $cycleHeaders = ['ОП', 'ОГСЭ', 'ЕН', 'ОД', 'ФК', 'ФЦД'];
+        $cycleHeaders = ['ОП', 'ОГСЭ', 'ЕН', 'ОД', 'ФК', 'ФЦД', 'ОУП', 'ДУП', 'КВ', 'ПОО', 'БД', 'ПД', 'СГ', 'ОПЦ', 'ПЦ'];
+        if (CurriculumDiscipline::isSectionHeaderCode($code)) {
+            return false;
+        }
         if (in_array($upperCode, $cycleHeaders, true)) {
             return false;
         }

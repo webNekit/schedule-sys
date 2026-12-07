@@ -1,4 +1,4 @@
-<div class="space-y-6">
+<div class="dashboard space-y-6">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <h1 class="text-xl font-bold text-white tracking-tight">Добро пожаловать, {{ auth()->user()?->name ?? 'Пользователь' }}</h1>
@@ -12,7 +12,7 @@
         </div>
     </div>
 
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <!-- Groups card -->
         <div class="relative overflow-hidden rounded-xl bg-zinc-900 border border-zinc-850 p-5 transition-all duration-300 hover:border-emerald-500/30 group">
             <div class="flex items-center justify-between">
@@ -20,7 +20,7 @@
                     <span class="text-xs text-zinc-400 font-semibold uppercase tracking-wider block">Группы</span>
                     <span class="mt-2 text-3xl font-bold text-white font-mono block leading-none">{{ $groupsCount }}</span>
                 </div>
-                <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">👥</div>
+                <div class="w-10 h-10 shrink-0 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">👥</div>
             </div>
             <div class="w-full bg-zinc-800 h-1 rounded-full mt-4 overflow-hidden">
                 <div class="bg-emerald-500 h-full transition-all duration-500" style="width: {{ min(100, $groupsCount * 10) }}%"></div>
@@ -34,7 +34,7 @@
                     <span class="text-xs text-zinc-400 font-semibold uppercase tracking-wider block">Преподаватели</span>
                     <span class="mt-2 text-3xl font-bold text-white font-mono block leading-none">{{ $teachersCount }}</span>
                 </div>
-                <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">👨‍🏫</div>
+                <div class="w-10 h-10 shrink-0 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">👨‍🏫</div>
             </div>
             <div class="w-full bg-zinc-800 h-1 rounded-full mt-4 overflow-hidden">
                 <div class="bg-emerald-500 h-full transition-all duration-500" style="width: {{ min(100, $teachersCount * 10) }}%"></div>
@@ -48,7 +48,7 @@
                     <span class="text-xs text-zinc-400 font-semibold uppercase tracking-wider block">Аудитории</span>
                     <span class="mt-2 text-3xl font-bold text-white font-mono block leading-none">{{ $roomsCount }}</span>
                 </div>
-                <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">📍</div>
+                <div class="w-10 h-10 shrink-0 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">📍</div>
             </div>
             <div class="w-full bg-zinc-800 h-1 rounded-full mt-4 overflow-hidden">
                 <div class="bg-emerald-500 h-full transition-all duration-500" style="width: {{ min(100, $roomsCount * 10) }}%"></div>
@@ -62,7 +62,7 @@
                     <span class="text-xs text-zinc-400 font-semibold uppercase tracking-wider block">Дисциплины</span>
                     <span class="mt-2 text-3xl font-bold text-white font-mono block leading-none">{{ $disciplinesCount }}</span>
                 </div>
-                <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">📚</div>
+                <div class="w-10 h-10 shrink-0 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">📚</div>
             </div>
             <div class="w-full bg-zinc-800 h-1 rounded-full mt-4 overflow-hidden">
                 <div class="bg-emerald-500 h-full transition-all duration-500" style="width: {{ min(100, $disciplinesCount * 5) }}%"></div>
@@ -76,7 +76,7 @@
                     <span class="text-xs text-zinc-400 font-semibold uppercase tracking-wider block">Расписания</span>
                     <span class="mt-2 text-3xl font-bold text-white font-mono block leading-none">{{ $schedulesCount }}</span>
                 </div>
-                <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">🗓️</div>
+                <div class="w-10 h-10 shrink-0 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">🗓️</div>
             </div>
             <div class="w-full bg-zinc-800 h-1 rounded-full mt-4 overflow-hidden">
                 <div class="bg-emerald-500 h-full transition-all duration-500" style="width: {{ min(100, $schedulesCount * 20) }}%"></div>
@@ -90,7 +90,7 @@
                     <span class="text-xs text-zinc-400 font-semibold uppercase tracking-wider block">Конфликты</span>
                     <span class="mt-2 text-3xl font-bold font-mono block leading-none {{ $pendingConflicts > 0 ? 'text-red-400' : 'text-emerald-400' }}">{{ $pendingConflicts }}</span>
                 </div>
-                <div class="w-10 h-10 rounded-lg bg-zinc-950 flex items-center justify-center text-sm font-bold {{ $pendingConflicts > 0 ? 'text-red-400 bg-red-500/10' : 'text-emerald-400 bg-emerald-500/10' }} group-hover:scale-110 transition-transform">⚠️</div>
+                <div class="w-10 h-10 shrink-0 rounded-lg bg-zinc-950 flex items-center justify-center text-sm font-bold {{ $pendingConflicts > 0 ? 'text-red-400 bg-red-500/10' : 'text-emerald-400 bg-emerald-500/10' }} group-hover:scale-110 transition-transform">⚠️</div>
             </div>
             <div class="w-full bg-zinc-800 h-1 rounded-full mt-4 overflow-hidden">
                 <div class="h-full transition-all duration-500 {{ $pendingConflicts > 0 ? 'bg-red-500' : 'bg-emerald-500' }}" style="width: {{ min(100, $pendingConflicts * 25) }}%"></div>
@@ -107,28 +107,28 @@
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <a href="{{ route('groups.index') }}" class="flex items-center gap-4 p-4 rounded-xl border border-zinc-800 bg-zinc-950 hover:bg-zinc-900/55 hover:border-emerald-500/30 transition-all duration-300 group">
-                        <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">👥</div>
+                        <div class="w-10 h-10 shrink-0 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">👥</div>
                         <div>
                             <p class="font-bold text-white text-xs">Управление группами</p>
                             <p class="text-[10px] text-zinc-400 mt-0.5">Просмотр и редактирование групп студентов</p>
                         </div>
                     </a>
                     <a href="{{ route('teachers.index') }}" class="flex items-center gap-4 p-4 rounded-xl border border-zinc-800 bg-zinc-950 hover:bg-zinc-900/55 hover:border-emerald-500/30 transition-all duration-300 group">
-                        <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">👨‍🏫</div>
+                        <div class="w-10 h-10 shrink-0 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">👨‍🏫</div>
                         <div>
                             <p class="font-bold text-white text-xs">Преподаватели</p>
                             <p class="text-[10px] text-zinc-400 mt-0.5">Список преподавателей и их нагрузка</p>
                         </div>
                     </a>
                     <a href="{{ route('schedule.index') }}" class="flex items-center gap-4 p-4 rounded-xl border border-zinc-800 bg-zinc-950 hover:bg-zinc-900/55 hover:border-emerald-500/30 transition-all duration-300 group">
-                        <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">🗓️</div>
+                        <div class="w-10 h-10 shrink-0 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">🗓️</div>
                         <div>
                             <p class="font-bold text-white text-xs">Расписание</p>
                             <p class="text-[10px] text-zinc-400 mt-0.5">Версии расписания, генерация и публикации</p>
                         </div>
                     </a>
                     <a href="{{ route('curriculum.index') }}" class="flex items-center gap-4 p-4 rounded-xl border border-zinc-800 bg-zinc-950 hover:bg-zinc-900/55 hover:border-emerald-500/30 transition-all duration-300 group">
-                        <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">📚</div>
+                        <div class="w-10 h-10 shrink-0 rounded-lg bg-emerald-500/10 flex items-center justify-center text-sm font-bold text-emerald-400 group-hover:scale-110 transition-transform">📚</div>
                         <div>
                             <p class="font-bold text-white text-xs">Учебные планы</p>
                             <p class="text-[10px] text-zinc-400 mt-0.5">Импорт и просмотр дисциплин учебного плана</p>

@@ -8,6 +8,7 @@ use App\Models\CurriculumPractice;
 use App\Models\Group;
 use App\Models\Notification;
 use App\Models\User;
+use App\Services\Notification\NotificationChannelService;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
@@ -20,6 +21,12 @@ class NotifyUpcomingPractices extends Command
 
     /** За сколько дней предупреждать. */
     private const LEAD_DAYS = 7;
+
+    public function __construct(
+        private readonly NotificationChannelService $channels,
+    ) {
+        parent::__construct();
+    }
 
     public function handle(): int
     {
@@ -83,6 +90,8 @@ class NotifyUpcomingPractices extends Command
                     'is_read' => false,
                     'created_at' => now(),
                 ]);
+
+                $this->channels->dispatch($user, $title, $message);
                 $sent++;
             }
         }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Traits\RecordsSettingsChanges;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,7 +14,16 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Room extends Model
 {
+    use RecordsSettingsChanges;
     use SoftDeletes;
+
+    /** Журнал настроек: только тип, вместимость, название и «активна». */
+    protected array $auditAttributes = ['room_type_id', 'capacity', 'name', 'is_active'];
+
+    public function auditLabel(): string
+    {
+        return 'Аудитория '.$this->number.': тип, вместимость, активна';
+    }
 
     protected $fillable = [
         'building_id',

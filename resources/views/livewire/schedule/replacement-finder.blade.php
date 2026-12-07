@@ -1,4 +1,15 @@
 <div class="space-y-6">
+    {{-- Вкладки: одна пара / отсутствие преподавателя на период --}}
+    <div class="flex gap-1 border-b border-gray-200 dark:border-gray-700">
+        @foreach (['lesson' => 'Замена пары', 'absence' => 'Отсутствие преподавателя'] as $tabKey => $tabLabel)
+            <button type="button" wire:click="$set('mode', '{{ $tabKey }}')"
+                class="px-4 py-2 -mb-px text-sm font-medium border-b-2 transition-colors {{ $mode === $tabKey ? 'border-emerald-500 text-emerald-700 dark:text-emerald-400' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200' }}">{{ $tabLabel }}</button>
+        @endforeach
+    </div>
+
+    @if ($mode === 'absence')
+        <livewire:schedule.absence-replacements />
+    @else
     <div class="bg-white dark:bg-gray-900 p-6 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm">
         <div class="flex items-center justify-between mb-6">
             <h2 class="text-xl font-bold text-gray-800 dark:text-white">Умный поиск замен</h2>
@@ -193,7 +204,7 @@
                                         @if($d->code)
                                             <span class="font-mono text-[9px] text-gray-400 group-hover:text-emerald-600 transition-colors uppercase">{{ $d->code }}</span>
                                         @endif
-                                        <span class="truncate font-medium text-gray-700 dark:text-gray-200">{{ $d->name }}</span>
+                                        <span class="truncate font-medium text-gray-700 dark:text-gray-200">{{ $d->display_name }}</span>
                                         @if($d->primary_teacher)
                                             <span class="text-[9px] text-gray-400 italic">Ведет: {{ $d->primary_teacher }}</span>
                                         @endif
@@ -322,5 +333,6 @@
             <h3 class="text-lg font-bold text-gray-400">Выберите группу</h3>
             <p class="text-sm text-gray-400 mt-1">Список преподавателей появится сразу после выбора группы</p>
         </div>
+    @endif
     @endif
 </div>

@@ -6,6 +6,30 @@
         </div>
     </div>
 
+    {{-- Быстрые ссылки на гибкие настройки --}}
+    <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
+        <h3 class="font-semibold mb-3">Гибкая настройка генерации</h3>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px">
+            @foreach ([
+                ['admin.scheduling-rules', 'Правила и профили', 'Вкл/выкл, строгость, параметры; по отделению, курсу, группе; профили для генерации'],
+                ['admin.discipline-rules', 'Ограничения дисциплин', 'Дни, пары, не больше N в день, только сдвоенной, тип аудитории'],
+                ['admin.calendar', 'Календарь и звонки', 'Праздники, каникулы, переносы рабочих дней, сокращённые звонки'],
+                ['admin.data', 'Данные: Excel и копии', 'Справочники в Excel с предпросмотром; резервные копии базы'],
+                ['admin.settings-journal', 'Журнал настроек', 'Кто и что менял — с откатом'],
+                ['schedule.compare', 'Сравнение версий', 'Качество черновиков цифрами — какая версия лучше'],
+                ['teachers.index', 'Пожелания преподавателей', 'В карточке преподавателя — блок «Пожелания»'],
+                ['groups.index', 'Свои дни и пары группы', 'В карточке группы — блок «Дни и пары группы»'],
+            ] as [$route, $title, $hint])
+                @if (\Illuminate\Support\Facades\Route::has($route))
+                    <a href="{{ route($route) }}" class="block rounded-lg border border-gray-200 dark:border-gray-700 hover:border-emerald-500 p-3">
+                        <div class="font-medium text-sm text-emerald-600 dark:text-emerald-400">{{ $title }} →</div>
+                        <div class="text-xs text-gray-500 mt-0.5">{{ $hint }}</div>
+                    </a>
+                @endif
+            @endforeach
+        </div>
+    </div>
+
     @if (session('message'))
         <div class="p-3 bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 rounded-lg text-sm text-emerald-700 dark:text-emerald-300">
             {{ session('message') }}
@@ -98,6 +122,49 @@
         </div>
     </div>
 
+    {{-- Holidays --}}
+    <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
+        <h3 class="font-semibold text-lg mb-1">Праздничные дни</h3>
+        <p class="text-sm text-gray-500 mb-4">Генератор пропускает эти дни — пары не ставятся. Учитываются в сетке и печати. Наглядно, с переносами рабочих дней и особыми звонками — <a href="{{ route('admin.calendar') }}" class="text-emerald-600 hover:underline">Календарь и звонки →</a></p>
+        <div class="flex gap-2 mb-3">
+            <input type="date" wire:model="newHolidayDate" class="flex-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm">
+            <input type="text" wire:model="newHolidayName" placeholder="Название" class="flex-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm">
+            <button wire:click="addHoliday" class="px-3 py-1.5 bg-zinc-900 text-white rounded-lg text-sm shrink-0">+ Добавить</button>
+        </div>
+        <div class="space-y-1 max-h-64 overflow-y-auto">
+            @forelse($holidays as $h)
+                <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded border border-gray-200 dark:border-gray-700 text-sm">
+                    <span class="truncate">{{ \Carbon\Carbon::parse($h->date)->format('d.m.Y') }} — {{ $h->name }}</span>
+                    <button wire:click="deleteHoliday({{ $h->id }})" class="text-red-500 hover:text-red-700 text-xs shrink-0">Удалить</button>
+                </div>
+            @empty
+                <p class="text-xs text-gray-400">Нет праздников</p>
+            @endforelse
+        </div>
+    </div>
+
+    {{-- Vacations --}}
+    <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
+        <h3 class="font-semibold text-lg mb-1">Каникулы</h3>
+        <p class="text-sm text-gray-500 mb-4">Диапазоны неучебных дней — генератор пропускает весь период.</p>
+        <div class="flex flex-wrap gap-2 mb-3">
+            <input type="text" wire:model="newVacationName" placeholder="Название" class="flex-1 min-w-[140px] rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm">
+            <input type="date" wire:model="newVacationStart" class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm">
+            <input type="date" wire:model="newVacationEnd" class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-1.5 text-sm">
+            <button wire:click="addVacation" class="px-3 py-1.5 bg-zinc-900 text-white rounded-lg text-sm shrink-0">+ Добавить</button>
+        </div>
+        <div class="space-y-1 max-h-64 overflow-y-auto">
+            @forelse($vacations as $v)
+                <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded border border-gray-200 dark:border-gray-700 text-sm">
+                    <span class="truncate">{{ \Carbon\Carbon::parse($v->start_date)->format('d.m.Y') }} — {{ \Carbon\Carbon::parse($v->end_date)->format('d.m.Y') }} — {{ $v->name }}</span>
+                    <button wire:click="deleteVacation({{ $v->id }})" class="text-red-500 hover:text-red-700 text-xs shrink-0">Удалить</button>
+                </div>
+            @empty
+                <p class="text-xs text-gray-400">Нет каникул</p>
+            @endforelse
+        </div>
+    </div>
+
     {{-- Working Days --}}
 
     @php
@@ -142,76 +209,40 @@
         </div>
     </div>
 
-    {{-- Sport Complex Weekly Schedule --}}
+    {{-- Bell Schedule (1–7 пары, 1 смена) --}}
     <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-        <h3 class="font-semibold text-lg mb-1">Расписание спорткомплекса</h3>
-        <p class="text-sm text-gray-500 mb-4">
-            Отметьте, какие группы и на какие пары приезжают в спорткомплекс на физкультуру. Одна группа может стоять на нескольких парах.
-            Дни без групп спорткомплексом не используются.
-        </p>
-        <div>
+        <h3 class="font-semibold text-lg mb-1">Время звонков (1 смена, 1–7 пары)</h3>
+        <p class="text-sm text-gray-500 mb-4">Начало в 08:15. Измените время — оно сразу отобразится в печатном расписании «Все группы» и в сетке.</p>
+        <div class="overflow-x-auto">
             <table class="w-full border-collapse text-sm">
                 <thead>
-                    <tr>
-                        <th class="w-16 p-2 text-left text-xs font-medium text-gray-500 uppercase">Пара</th>
-                        @foreach ([1, 2, 3, 4, 5] as $wd)
-                            <th class="p-2 text-center text-xs font-medium text-gray-500 uppercase">{{ $dayLabels[$wd] }}</th>
-                        @endforeach
+                    <tr class="border-b border-gray-200 dark:border-gray-700">
+                        <th class="p-2 text-left text-xs font-medium text-gray-500 uppercase w-16">Пара</th>
+                        <th class="p-2 text-left text-xs font-medium text-gray-500 uppercase">Начало</th>
+                        <th class="p-2 text-left text-xs font-medium text-gray-500 uppercase">Конец</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach ($sportComplexPairs as $pair)
+                    @foreach($bellSchedules as $idx => $row)
                         <tr class="border-t border-gray-100 dark:border-gray-700">
-                            <td class="p-2 align-top font-medium text-gray-500">{{ $pair }}</td>
-                            @foreach ([1, 2, 3, 4, 5] as $wd)
-                                @php $cellSlots = $sportSlotsByCell[$wd.'-'.$pair] ?? collect(); @endphp
-                                <td class="p-2 align-top border-l border-gray-100 dark:border-gray-700 min-w-[160px]">
-                                    <div class="space-y-1.5">
-                                        @foreach ($cellSlots as $slot)
-                                            <div class="flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 text-xs">
-                                                <span class="truncate">{{ $slot->group?->name ?? '—' }}</span>
-                                                <button type="button" wire:click="removeSportGroup({{ $slot->id }})"
-                                                    class="shrink-0 text-emerald-500 hover:text-red-500" title="Убрать">&times;</button>
-                                            </div>
-                                        @endforeach
-                                        @php $assignedIds = $cellSlots->pluck('group_id')->all(); @endphp
-                                        <div x-data="{ open: false, search: '' }" @click.outside="open = false; search = ''" class="relative">
-                                            <button type="button" @click="open = !open"
-                                                class="w-full flex items-center justify-between gap-1 px-2 py-1 text-xs rounded-md border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-gray-600 dark:text-gray-300 hover:border-gray-400 dark:hover:border-gray-500 transition-colors">
-                                                <span>+ группа</span>
-                                                <svg class="w-3.5 h-3.5 opacity-50 transition-transform" :class="{ 'rotate-180': open }" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-                                            </button>
-                                            <div x-show="open" x-cloak x-transition.opacity
-                                                class="absolute z-50 mt-1 w-full min-w-[160px] rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-xl">
-                                                <div class="p-2 border-b border-gray-100 dark:border-gray-700">
-                                                    <input type="text" x-model="search" placeholder="Поиск группы..."
-                                                        class="w-full px-2 py-1 text-xs rounded border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 outline-none">
-                                                </div>
-                                                <ul class="max-h-48 overflow-y-auto py-1">
-                                                    @foreach ($sportGroupOptions as $opt)
-                                                        @continue(in_array($opt['id'], $assignedIds, true))
-                                                        <li x-show="!search || @js(mb_strtolower($opt['label'])).includes(search.toLowerCase())"
-                                                            @click="$wire.addSportGroup({{ $wd }}, {{ $pair }}, {{ $opt['id'] }}); open = false; search = ''"
-                                                            class="px-3 py-1.5 text-xs cursor-pointer text-gray-700 dark:text-gray-200 hover:bg-emerald-50 dark:hover:bg-gray-700">{{ $opt['label'] }}</li>
-                                                    @endforeach
-                                                </ul>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </td>
-                            @endforeach
+                            <td class="p-2 font-medium">{{ $row['lesson_number'] }} пара</td>
+                            <td class="p-2"><input type="time" wire:model="bellSchedules.{{ $idx }}.time_start" class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm"></td>
+                            <td class="p-2"><input type="time" wire:model="bellSchedules.{{ $idx }}.time_end" class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm"></td>
                         </tr>
                     @endforeach
                 </tbody>
             </table>
         </div>
-        <div class="mt-4 flex items-center justify-end gap-3">
-            <span class="text-xs text-gray-400">Изменения сохраняются автоматически</span>
-            <button type="button" wire:click="saveSportSchedule"
-                class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors">
-                Сохранить
-            </button>
+        <div class="mt-4 flex justify-end">
+            <button type="button" wire:click="saveBellSchedules" class="px-4 py-2 bg-zinc-900 hover:bg-black text-white rounded-lg text-sm font-medium transition">Сохранить время звонков</button>
         </div>
+    </div>
+
+    {{-- Физкультура в спорткомплексе — теперь в шаблоне недели --}}
+    <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
+        <h3 class="font-semibold text-lg mb-1">Физкультура в спорткомплексе</h3>
+        <p class="text-sm text-gray-500">Расставляется в <b>шаблоне недели</b> (как и иностранный язык): вкладка «Физ-ра» — кисть, подсказки по преподавателям и залам, сводка «у кого нет физкультуры». Генератор ставит физкультуру из шаблона первой.
+            Откройте шаблон из окна генерации: <a href="{{ route('schedule.generate') }}" class="text-emerald-600 hover:underline">Генерация → Шаблон недели</a>.</p>
     </div>
 
     {{-- Lesson Numbers per Course / per Day --}}
@@ -229,13 +260,15 @@
                     $wdKey = $courseWorkingDays[$key];
                     $workingDays = $settings[$wdKey]['value'] ?? [1, 2, 3, 4, 5];
                     $perDayData = $settings[$key]['value'] ?? [];
+                    $perDayData = is_array($perDayData) ? $perDayData : (json_decode((string) $perDayData, true) ?: []);
+                    $workingDays = is_array($workingDays) ? $workingDays : (json_decode((string) $workingDays, true) ?: [1, 2, 3, 4, 5]);
                 @endphp
                 <div class="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
                     <label class="block text-sm font-semibold mb-3">{{ $label }}</label>
                     <div class="space-y-3">
                         @foreach ($workingDays as $wd)
                             @php
-                                $daySlots = $perDayData[$wd] ?? [];
+                                $daySlots = array_map('intval', (array) ($perDayData[$wd] ?? []));
                             @endphp
                             <div>
                                 <span class="text-xs font-medium text-gray-500 uppercase">{{ $dayLabels[$wd] ?? $wd }}</span>

@@ -593,7 +593,7 @@ class CustomRules extends Component
             'groups' => Group::where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'teachers' => Teacher::query()->orderBy('last_name')->get()->map(fn ($t) => ['id' => $t->id, 'label' => $t->short_name]),
             'disciplines' => CurriculumDiscipline::orderBy('name')->get(['id', 'name', 'code'])
-                ->map(fn ($d) => ['id' => $d->id, 'label' => trim(($d->code ? $d->code.' — ' : '').$d->name)]),
+                ->map(fn ($d) => ['id' => $d->id, 'label' => $d->display_name]),
             'buildings' => Building::orderBy('name')->get(['id', 'name', 'short_name'])
                 ->map(fn ($b) => ['id' => $b->id, 'label' => $b->short_name ?: $b->name]),
             'rooms' => Room::orderBy('number')->get(['id', 'number', 'name'])

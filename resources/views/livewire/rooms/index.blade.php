@@ -154,12 +154,13 @@
     </div>
 
     @if ($editingRoomId)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" wire:click.self="cancelEdit">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-                <div class="p-6 border-b border-gray-200 dark:border-gray-700">
-                    <h3 class="text-lg font-semibold">Редактировать аудиторию</h3>
-                </div>
-                <form wire:submit="saveRoom" class="p-6 space-y-4">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Редактировать аудиторию</h3>
+            <button wire:click="cancelEdit" class="drawer__close">✕</button>
+        </div>
+<form wire:submit="saveRoom" class="space-y-4">
                     <div>
                         <label class="block text-sm font-medium mb-1">Корпус <span class="text-red-500">*</span></label>
                         <select wire:model="selectedBuildingId" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
@@ -193,7 +194,7 @@
                         <p class="text-xs text-gray-400 mt-1">Выберите из списка</p>
                         @error('roomTypeId') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-3">
                         <div>
                             <label class="block text-sm font-medium mb-1">Вместимость <span class="text-red-500">*</span></label>
                             <input type="number" wire:model="capacity" min="1" class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2">
@@ -214,7 +215,7 @@
                         <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm transition">Сохранить</button>
                     </div>
                 </form>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 </div>

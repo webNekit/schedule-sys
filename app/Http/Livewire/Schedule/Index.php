@@ -10,6 +10,7 @@ use App\Models\ScheduleLesson;
 use App\Models\ScheduleVersion;
 use App\Models\Vacation;
 use Carbon\Carbon;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -109,9 +110,16 @@ class Index extends Component
     public function publish(int $id): void
     {
         $version = ScheduleVersion::findOrFail($id);
-        $version->publish(auth()->id());
+        try {
+            $version->publish(auth()->id());
+        } catch (ValidationException $exception) {
+            session()->flash('error', $exception->errors()['publish'][0]);
 
-        session()->flash('message', 'Расписание опубликовано. Часы учтены в нагрузке.');
+            return;
+        }
+
+        $missing = $version->untrackedLessonCount();
+        session()->flash('message', 'Расписание опубликовано. Часы учтены в нагрузке.'.($missing ? " Без учёта часов: {$missing} занятий; проверьте преподавателя, дисциплину и семестр." : ''));
     }
 
     public function openExportModal(int $id): void
@@ -151,14 +159,14 @@ class Index extends Component
 
         while ($current->lessThanOrEqualTo($end)) {
             // Пропускаем воскресенья, праздники и каникулы
-            $isHoliday = Holiday::where('date', $current->format('Y-m-d'))->exists()
+            $isHoliday = Holiday::whereDate('date', $current->format('Y-m-d'))->exists()
                 || Vacation::where('start_date', '<=', $current->format('Y-m-d'))
                     ->where('end_date', '>=', $current->format('Y-m-d'))
                     ->exists();
 
             if (! $current->isSunday() && ! $isHoliday) {
                 $hasLessons = ScheduleLesson::where('version_id', $this->exportVersionId)
-                    ->where('date', $current->format('Y-m-d'))
+                    ->whereDate('date', $current->format('Y-m-d'))
                     ->where('status', '!=', 'cancelled')
                     ->exists();
 

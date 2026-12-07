@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Traits\RecordsSettingsChanges;
 use Illuminate\Database\Eloquent\Model;
 
 class SystemSetting extends Model
 {
+    use RecordsSettingsChanges;
+
     protected $fillable = [
         'key',
         'value',
@@ -23,5 +26,10 @@ class SystemSetting extends Model
         return [
             'is_editable' => 'boolean',
         ];
+    }
+
+    public function auditLabel(): string
+    {
+        return 'Настройка «'.($this->label ?: $this->key).'»';
     }
 }

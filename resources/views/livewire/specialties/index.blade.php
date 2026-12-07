@@ -74,13 +74,13 @@
 
     {{-- Модальное окно импорта --}}
     @if ($showImportModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" wire:click.self="closeImportModal">
-            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-                <div class="p-5 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
-                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Импорт специальностей</h3>
-                    <button wire:click="closeImportModal" class="text-gray-400 hover:text-gray-600">✕</button>
-                </div>
-                <div class="p-6 space-y-6">
+    @teleport('#detail-body')
+    <div class="rounded-xl border border-slate-200 bg-surface p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Импорт специальностей</h3>
+            <button wire:click="closeImportModal" class="drawer__close">✕</button>
+        </div>
+<div class="space-y-6">
                     <div class="text-sm text-gray-600 dark:text-gray-400 space-y-2">
                         <p>Для корректного импорта специальностей, пожалуйста, используйте наш стандартный шаблон.</p>
                         <p>Укажите код, название, сокращение и отделение. Система обновит данные, если код специальности уже существует.</p>
@@ -116,7 +116,7 @@
                         </button>
                     </div>
                 </div>
-            </div>
-        </div>
-    @endif
+    </div>
+    @endteleport
+@endif
 </div>

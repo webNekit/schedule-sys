@@ -146,6 +146,8 @@ class ExcelDictionaryImportService
                         'specialty_id' => $spec->id,
                         'department_id' => $dept->id,
                         'academic_year_id' => $year->id,
+                        'enrollment_year' => $year->year_start,
+                        'enrollment_date' => $year->date_start,
                         'current_course' => $course,
                         'students_count' => $studentsCount,
                         'shift' => $shift,
