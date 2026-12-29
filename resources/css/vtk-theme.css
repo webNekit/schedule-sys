@@ -707,6 +707,57 @@ tbody td {
   font-size: 0.875rem;
 }
 
+
+.workload-preview-table :is(th, td) {
+  border-right: 1px solid var(--line);
+}
+.workload-preview-table :is(th, td):last-child {
+  border-right: 0;
+}
+.workload-status {
+  font-weight: 600;
+}
+.workload-status-same {
+  background: rgb(16 185 129 / 0.22) !important;
+  color: #6ee7b7 !important;
+}
+.workload-status-hours {
+  background: rgb(245 158 11 / 0.24) !important;
+  color: #fcd34d !important;
+}
+.workload-status-other {
+  background: rgb(168 85 247 / 0.24) !important;
+  color: #d8b4fe !important;
+}
+.workload-status-none {
+  background: rgb(244 63 94 / 0.22) !important;
+  color: #fda4af !important;
+}
+.workload-status-unknown {
+  background: rgb(148 163 184 / 0.16) !important;
+  color: #cbd5e1 !important;
+}
+:root.light .workload-status-same {
+  background: rgb(16 185 129 / 0.16) !important;
+  color: #047857 !important;
+}
+:root.light .workload-status-hours {
+  background: rgb(245 158 11 / 0.18) !important;
+  color: #b45309 !important;
+}
+:root.light .workload-status-other {
+  background: rgb(168 85 247 / 0.16) !important;
+  color: #7e22ce !important;
+}
+:root.light .workload-status-none {
+  background: rgb(244 63 94 / 0.14) !important;
+  color: #be123c !important;
+}
+:root.light .workload-status-unknown {
+  background: rgb(100 116 139 / 0.12) !important;
+  color: #475569 !important;
+}
+
 /* ── Навигация ───────────────────────────────────────────────────────────
    Активный пункт — мягкая заливка акцентом, а не сплошная плашка: сплошная
    на тёмном фоне выжигает угол экрана.                                   */

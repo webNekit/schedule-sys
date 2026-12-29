@@ -21,6 +21,8 @@ use App\Http\Livewire\Auth\Login;
 use App\Http\Livewire\Curriculum\AcademicPeriodsManager;
 use App\Http\Livewire\Curriculum\ControlPoints;
 use App\Http\Livewire\Curriculum\CurriculumImportForm;
+use App\Http\Livewire\Curriculum\WorkloadImport;
+use App\Http\Livewire\Curriculum\WorkloadImportPreview;
 use App\Http\Livewire\Curriculum\Index as CurriculumIndex;
 use App\Http\Livewire\Curriculum\ShowPlan;
 use App\Http\Livewire\Dashboard;
@@ -108,6 +110,19 @@ Route::middleware('auth')->group(function () {
     Route::get('/curriculum/academic-periods', AcademicPeriodsManager::class)->name('curriculum.periods');
     Route::get('/curriculum/control-points', ControlPoints::class)->name('curriculum.control-points');
     Route::get('/curriculum/import', CurriculumImportForm::class)->name('curriculum.import');
+    Route::get('/curriculum/workload', WorkloadImport::class)->name('curriculum.workload');
+    Route::get('/curriculum/workload/preview', WorkloadImportPreview::class)->name('curriculum.workload.preview');
+    Route::post('/curriculum/workload/preview', function (\App\Services\Curriculum\WorkloadPreviewBuilder $builder) {
+        $path = session('workload_upload_path');
+        abort_unless(is_string($path) && $path !== '', 404);
+        try {
+            $builder->build($path);
+        } catch (\RuntimeException) {
+            return redirect()->route('curriculum.workload.preview');
+        }
+
+        return redirect()->route('curriculum.workload.preview');
+    })->name('curriculum.workload.preview.store');
     Route::get('/curriculum/{plan}', ShowPlan::class)->name('curriculum.show');
     Route::get('/rooms', RoomsIndex::class)->name('rooms.index');
     Route::get('/schedule/generate', ScheduleGeneratorForm::class)->name('schedule.generate');

@@ -5,6 +5,9 @@
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ match ($tab) { 'stats' => 'Специальность → группа → дисциплины без преподавателя', 'progress' => 'Выполнение плана по опубликованным расписаниям', 'load' => 'Нагрузка преподавателей по неделям полугодия', default => 'Кафедры → учебный год → планы' } }}</p>
         </div>
         <div class="mt-4 sm:mt-0 flex items-center gap-2">
+            <a href="{{ route('curriculum.workload') }}" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:border-emerald-500 hover:text-emerald-700 dark:border-gray-600 dark:text-gray-200">
+                Импорт нагрузки
+            </a>
             <button wire:click="openImportForm" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors">
                 + Импортировать план
             </button>

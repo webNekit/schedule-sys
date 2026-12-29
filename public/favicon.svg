@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="ВолгТехКол">
+  <rect width="32" height="32" rx="8" fill="#101214"/>
+  <rect x="6.5" y="8" width="19" height="17.5" rx="3.2" fill="#00c853"/>
+  <path d="M6.5 11.2c0-1.8 1.4-3.2 3.2-3.2h12.6c1.8 0 3.2 1.4 3.2 3.2V14H6.5v-2.8z" fill="#00a344"/>
+  <rect x="10.2" y="5.2" width="2.4" height="5.4" rx="1.2" fill="#f3fff7"/>
+  <rect x="19.4" y="5.2" width="2.4" height="5.4" rx="1.2" fill="#f3fff7"/>
+  <rect x="10" y="16.4" width="4.2" height="3.3" rx="0.8" fill="#083016"/>
+  <rect x="15.4" y="16.4" width="4.2" height="3.3" rx="0.8" fill="#083016"/>
+  <rect x="10" y="20.8" width="4.2" height="3.3" rx="0.8" fill="#083016"/>
+  <rect x="15.4" y="20.8" width="4.2" height="3.3" rx="0.8" fill="#f3fff7"/>
+</svg>
